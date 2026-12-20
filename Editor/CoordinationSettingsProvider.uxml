@@ -1,0 +1,98 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <ui:VisualElement class="coordination-settings">
+        <ui:Label text="Agent Coordination" name="coordinationSettingsHeader" />
+        <ui:ScrollView>
+            <ui:VisualElement class="coordination-settings__content">
+                <ui:VisualElement class="coordination-settings__row">
+                    <ui:Label text="Recover from crashes" tooltip="When the Editor crashes, the first agent to notice finds out why from the logs, tells the session whose work caused it, fixes the cause and starts the Editor again, and keeps at it while it goes on crashing. Off: agents tell you and wait." class="coordination-settings__label" />
+                    <ui:Toggle name="recoverFromCrashesToggle" class="coordination-settings__toggle" />
+                </ui:VisualElement>
+                <ui:Label text="When the Editor crashes, the first agent to notice takes on the recovery while the others wait. It reads the logs, works out whether its own work or another session's caused the crash and tells that session, fixes the cause and starts the Editor again the way it was started. If the Editor keeps crashing, it keeps trying. With this off, agents tell you about the crash and wait for you to restart the Editor.&#10;&#10;Each recovery's logs and diagnosis go in Logs/AgentCoordination/Crashes." class="coordination-settings__info" />
+                <ui:VisualElement class="coordination-settings__row">
+                    <ui:Button text="Show Crash Reports" name="showCrashReportsButton" class="coordination-settings__button" />
+                </ui:VisualElement>
+
+                <ui:Label text="Editor for Agents" class="coordination-settings__section-header" />
+                <ui:HelpBox message-type="Info" text="Best for agents: Run In Background on, Interaction Mode set to No Throttling, Script Changes While Playing set to Recompile After Finished Playing, Auto Refresh off, power throttling off, the power mode at Best performance and Enter Play Mode without a domain reload. Agents mostly drive the Editor while its window isn't focused, where Unity and the operating system slow it down. A compile in the middle of someone's play-mode run breaks it, and an import nobody asked for can break another session's half-written change.&#10;&#10;These values are from other Unity settings across Preferences, Project Settings, and the computer's system settings. Editing them here will change them directly." class="coordination-settings__help" />
+                <ui:VisualElement class="coordination-settings__row">
+                    <ui:Button text="Apply Best Settings for Agents" name="applyBestButton" tooltip="Sets every field below to its best value for agents." class="coordination-settings__button" />
+                </ui:VisualElement>
+                <ui:VisualElement class="coordination-settings__row">
+                    <ui:Label text="Run In Background" tooltip="The project's Player setting: keeps play mode running while the Editor isn't the focused window. Best for agents: on." class="coordination-settings__label" />
+                    <ui:Toggle name="runInBackgroundToggle" class="coordination-settings__toggle" />
+                </ui:VisualElement>
+                <ui:VisualElement class="coordination-settings__row">
+                    <ui:Label text="Interaction Mode" tooltip="Preferences &gt; General &gt; Interaction Mode: how long the Editor may idle between updates. Best for agents: No Throttling." class="coordination-settings__label" />
+                    <ui:DropdownField name="interactionModeField" class="coordination-settings__field" />
+                </ui:VisualElement>
+                <ui:VisualElement class="coordination-settings__row">
+                    <ui:Label text="Script Changes While Playing" tooltip="Preferences &gt; General: what a compile does in play mode. Best for agents: Recompile After Finished Playing, so a compile waits for the run in play mode to end." class="coordination-settings__label" />
+                    <ui:DropdownField name="scriptChangesField" class="coordination-settings__field" />
+                </ui:VisualElement>
+                <ui:VisualElement class="coordination-settings__row">
+                    <ui:Label text="Auto Refresh" tooltip="Preferences &gt; Asset Pipeline: whether the Editor imports changed files by itself. Best for agents: Disabled; agents refresh through SharedRefresh once their change is complete." class="coordination-settings__label" />
+                    <ui:DropdownField name="autoRefreshField" class="coordination-settings__field" />
+                </ui:VisualElement>
+                <ui:HelpBox name="autoRefreshWarning" message-type="Warning" text="Auto Refresh is on: the Editor imports and compiles files as agents write them, so one session's half-written change can break the compile for everyone. Agent coordination expects it off." class="coordination-settings__help" />
+                <ui:VisualElement name="throttlingRow" class="coordination-settings__row">
+                    <ui:Label name="throttlingLabel" text="Power throttling" class="coordination-settings__label" />
+                    <ui:DropdownField name="throttlingField" class="coordination-settings__field" />
+                </ui:VisualElement>
+                <ui:VisualElement name="powerModeRow" class="coordination-settings__row">
+                    <ui:Label text="Power mode" tooltip="The system power mode, for the whole computer (Windows: Settings &gt; System &gt; Power). Best for agents: Best performance." class="coordination-settings__label" />
+                    <ui:DropdownField name="powerModeField" class="coordination-settings__field" />
+                </ui:VisualElement>
+                <ui:VisualElement class="coordination-settings__row">
+                    <ui:Label text="Enter Play Mode" tooltip="Project Settings &gt; Editor &gt; Enter Play Mode Settings, shared with everyone on the project. The coordination code and the static-cleanup rules expect play mode to start without a domain reload. Best for agents: Reload Scene Only, or Do Not Reload." class="coordination-settings__label" />
+                    <ui:DropdownField name="enterPlayModeField" class="coordination-settings__field" />
+                </ui:VisualElement>
+                <ui:HelpBox name="domainReloadWarning" message-type="Warning" text="Entering play mode reloads the domain, which drops a run under way; the coordination code and the static-cleanup rules expect it not to. Pick Reload Scene Only or Do Not Reload. This is a project setting, so it changes for everyone on the project." class="coordination-settings__help" />
+
+                <ui:Label text="Agent Instructions" class="coordination-settings__section-header" />
+                <ui:Label text="The package keeps its rules for agents in a marked section of AGENTS.md (with an AGENTS.md import in CLAUDE.md and GEMINI.md, where the project has them) and a skill with the longer how-to in .agents/skills and .claude/skills. It updates them when its rules change, unless they were edited by hand. Write your project's own rules outside the package's section: they stay as they are, and where they differ from the package's, yours win." class="coordination-settings__info" />
+                <ui:Label name="agentRulesStatusLabel" class="coordination-settings__info" />
+                <ui:VisualElement class="coordination-settings__row">
+                    <ui:Button text="Replace With the Package's Instructions" name="replaceAgentRulesButton" tooltip="Writes the package's current instructions over any it put in before, including ones edited by hand. Puts back none that were deleted, and leaves the rest of each file as it is." class="coordination-settings__button" />
+                </ui:VisualElement>
+
+                <ui:Label text="Timings" class="coordination-settings__section-header" />
+                <ui:Label text="How long the play-mode lock, the line, edit claims and crash recovery wait. Agents' shell commands read these too." class="coordination-settings__info" />
+                <ui:VisualElement class="coordination-settings__row">
+                    <ui:Label text="Play-mode lock time limit" tooltip="How long a TryRun or TryAcquire holds the lock when the call doesn't say. A run still going at the limit ends itself." class="coordination-settings__label" />
+                    <ui:FloatField name="lockTimeoutField" class="coordination-settings__number" />
+                    <ui:Label text="min" class="coordination-settings__unit" />
+                </ui:VisualElement>
+                <ui:VisualElement class="coordination-settings__row">
+                    <ui:Label text="Test run time limit" tooltip="How long a TryRunTests run holds the lock when the call doesn't say." class="coordination-settings__label" />
+                    <ui:FloatField name="testTimeoutField" class="coordination-settings__number" />
+                    <ui:Label text="min" class="coordination-settings__unit" />
+                </ui:VisualElement>
+                <ui:VisualElement class="coordination-settings__row">
+                    <ui:Label text="Time to take a called turn" tooltip="How long the first in line has to take the lock once it's their turn, before the next is called." class="coordination-settings__label" />
+                    <ui:FloatField name="turnGraceField" class="coordination-settings__number" />
+                    <ui:Label text="s" class="coordination-settings__unit" />
+                </ui:VisualElement>
+                <ui:VisualElement class="coordination-settings__row">
+                    <ui:Label text="Place in line lasts" tooltip="How long someone may wait in line before their place lapses (not counting while a person plays)." class="coordination-settings__label" />
+                    <ui:FloatField name="queueTimeoutField" class="coordination-settings__number" />
+                    <ui:Label text="min" class="coordination-settings__unit" />
+                </ui:VisualElement>
+                <ui:VisualElement class="coordination-settings__row">
+                    <ui:Label text="Edit claim lifetime" tooltip="How long an edit claim (Temp/EditClaims) holds others' refreshes back after it was last written." class="coordination-settings__label" />
+                    <ui:FloatField name="editClaimLifetimeField" class="coordination-settings__number" />
+                    <ui:Label text="min" class="coordination-settings__unit" />
+                </ui:VisualElement>
+                <ui:VisualElement class="coordination-settings__row">
+                    <ui:Label text="Crash recovery claim lifetime" tooltip="How long a crash-recovery claim lasts after it was last touched, before another session can take the recovery over." class="coordination-settings__label" />
+                    <ui:FloatField name="recoveryClaimLifetimeField" class="coordination-settings__number" />
+                    <ui:Label text="min" class="coordination-settings__unit" />
+                </ui:VisualElement>
+                <ui:VisualElement class="coordination-settings__row">
+                    <ui:Label text="Editor unresponsive after" tooltip="How long the Editor may stop ticking, outside compiles and imports, before an agent waiting on it is told it's unresponsive: hung, or held by a dialog someone has to answer. Script reloads also pause it, so keep this above your longest reload." class="coordination-settings__label" />
+                    <ui:FloatField name="editorHangField" class="coordination-settings__number" />
+                    <ui:Label text="s" class="coordination-settings__unit" />
+                </ui:VisualElement>
+            </ui:VisualElement>
+        </ui:ScrollView>
+    </ui:VisualElement>
+</ui:UXML>

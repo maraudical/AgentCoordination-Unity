@@ -1,0 +1,31 @@
+/* The play-mode lock's toolbar button as a pill, in the colours of Unity's own search fields. The selectors name the
+   toolbar's own classes too, to outweigh Unity's toolbar button rules. */
+.play-mode-lock .unity-toolbar-overlay .unity-editor-toolbar-element.unity-toolbar-button {
+    background-color: var(--unity-colors-input_field-background, #232323);
+    border-width: 1px;
+    border-color: var(--unity-colors-input_field-border, #141414);
+    border-radius: 10px;
+    padding-left: 7px;
+    padding-right: 9px;
+    margin-right: 4px;
+}
+
+.play-mode-lock .unity-toolbar-overlay .unity-editor-toolbar-element.unity-toolbar-button:hover {
+    border-color: var(--unity-colors-input_field-border-hover, #656565);
+}
+
+/* A little smaller than the pill's inside, so the icon clears its rounded edge. */
+.play-mode-lock .unity-toolbar-overlay .unity-editor-toolbar-element__icon {
+    width: 14px;
+    height: 14px;
+    margin-right: 5px;
+}
+
+/* Cut with an ellipsis past a fixed width. The toolbar sizes the left group to its content, so without a limit a long
+   session name would widen the group and push the middle (the play buttons) to the right. */
+.play-mode-lock .unity-toolbar-overlay .unity-editor-toolbar-element__label {
+    max-width: 220px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}

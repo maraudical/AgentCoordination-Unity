@@ -1,0 +1,206 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using UnityEditor;
+using UnityEngine;
+
+namespace AgentCoordination
+{
+    // What has to be settled before play mode (or a test run) can start without something stopping it.
+    // - Unity refreshes the asset database every time play mode starts, Auto Refresh or not. Scripts changed on disk
+    //   since the last import are compiled right then: another session's half-written change breaks the compile for
+    //   everyone, and the script reload that follows a good compile cuts off the run that was starting. So scripts
+    //   waiting on disk are taken in first, through SharedRefresh, which waits until nobody is still editing.
+    // - Play mode can't start while scripts don't compile, so a turn waits for the fix rather than being lost.
+    // - Unsaved scenes stop the whole Editor on Unity's save dialog.
+    // A called turn is held open while any of these holds (see Watch), and the queued run or test run starts by itself
+    // once they're settled. A person pressing Play isn't held back.
+    public static partial class PlayModeLock
+    {
+        /// <summary>
+        /// A notice's first line when a script reload dropped the session's queued <see cref="TryRun"/> before it started
+        /// (its code is gone). Its place in line is kept: call <see cref="TryRun"/> again.
+        /// </summary>
+        public const string RequeueNotice = "requeue";
+
+        const double k_PendingCheckSeconds = 2;
+        const string k_QueuedRunOwnersKey = "AgentCoordination.PlayModeLock.QueuedRunOwners";
+        const string k_HoldReasonKey = "AgentCoordination.PlayModeLock.HoldReason";
+        const int k_PendingNamesShown = 3;
+
+        static double s_NextPendingCheck;
+        static bool s_HasPendingScripts;
+        static string s_PendingScripts;
+
+        /// <summary>
+        /// True when play mode, or a test run, can't start cleanly yet, saying why in <paramref name="why"/>: a scene has
+        /// unsaved changes, scripts don't compile, Unity is compiling or importing, or scripts changed on disk haven't been
+        /// imported (entering play mode would compile them). The lock isn't given out until it's settled; a called turn
+        /// waits, and a queued run starts by itself afterwards.
+        /// </summary>
+        public static bool IsEntryHeldBack(out string why)
+        {
+            if (HasUnsavedScenes(out string unsaved))
+                why = $"{unsaved} {k_UnsavedAdvice}";
+            else if (EditorApplication.isCompiling || EditorApplication.isUpdating || SharedRefresh.IsRefreshing)
+                why = "scripts are being imported or compiled; play mode starts once that's done";
+            else if (HasPendingScriptChanges(out string pending))
+                why = $"scripts changed on disk haven't been imported ({pending}); play mode would compile them as it starts, " +
+                      "so a refresh goes first, once nobody is still editing";
+            else if (CompileStatus.HasFailed)
+                why = $"scripts don't compile (see {CompileStatus.ReportPath}); play mode waits for the fix and then starts by itself";
+            else
+                why = null;
+            return why != null;
+        }
+
+        /// <summary>
+        /// True when a script (<c>.cs</c>, <c>.asmdef</c>, <c>.asmref</c>) in Assets or an embedded package changed on disk
+        /// after the last import, listing a few in <paramref name="scripts"/> with who claimed them. Checked at most every
+        /// couple of seconds.
+        /// </summary>
+        public static bool HasPendingScriptChanges(out string scripts)
+        {
+            double now = EditorApplication.timeSinceStartup;
+            if (now >= s_NextPendingCheck)
+            {
+                s_NextPendingCheck = now + k_PendingCheckSeconds;
+                var changed = ChangedScripts(ImportClock.LastImportUtc);
+                s_HasPendingScripts = changed.Count > 0;
+                s_PendingScripts = Describe(changed);
+            }
+            scripts = s_HasPendingScripts ? s_PendingScripts : null;
+            return s_HasPendingScripts;
+        }
+
+        /// <summary>Looks at the scripts on disk again at the next check, rather than trusting the last look.</summary>
+        public static void CheckScriptsSoon() => s_NextPendingCheck = 0;
+
+        /// <summary>True for a file Unity compiles or that decides how it compiles: <c>.cs</c>, <c>.asmdef</c>, <c>.asmref</c>.</summary>
+        public static bool IsScriptPath(string path) =>
+            path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
+            || path.EndsWith(".asmdef", StringComparison.OrdinalIgnoreCase)
+            || path.EndsWith(".asmref", StringComparison.OrdinalIgnoreCase);
+
+        // Scripts written after the given time, project-relative, in Assets and the embedded packages. Folders Unity
+        // ignores (ending in '~', starting with '.') are skipped.
+        static List<string> ChangedScripts(DateTime sinceUtc)
+        {
+            var changed = new List<string>();
+            var folders = new Stack<DirectoryInfo>();
+            folders.Push(new DirectoryInfo("Assets"));
+            if (Directory.Exists("Packages"))
+            {
+                foreach (var package in new DirectoryInfo("Packages").EnumerateDirectories())
+                    if (File.Exists(Path.Combine(package.FullName, "package.json")))
+                        folders.Push(package);
+            }
+            string root = Path.GetFullPath(".").TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
+            while (folders.Count > 0)
+            {
+                var folder = folders.Pop();
+                IEnumerable<FileSystemInfo> entries;
+                try
+                {
+                    entries = folder.EnumerateFileSystemInfos();
+                }
+                catch (IOException)
+                {
+                    continue;
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    continue;
+                }
+                foreach (var entry in entries)
+                {
+                    if (entry is DirectoryInfo directory)
+                    {
+                        if (!directory.Name.EndsWith("~") && !directory.Name.StartsWith("."))
+                            folders.Push(directory);
+                    }
+                    else if (IsScriptPath(entry.Name) && entry.LastWriteTimeUtc > sinceUtc)
+                    {
+                        string path = entry.FullName.StartsWith(root, StringComparison.OrdinalIgnoreCase)
+                            ? entry.FullName.Substring(root.Length)
+                            : entry.FullName;
+                        changed.Add(path.Replace('\\', '/'));
+                    }
+                }
+            }
+            return changed;
+        }
+
+        static string Describe(List<string> changed)
+        {
+            if (changed.Count == 0)
+                return null;
+            var names = new List<string>();
+            for (int i = 0; i < changed.Count && i < k_PendingNamesShown; i++)
+            {
+                string owner = CompileStatus.ClaimantOf(changed[i]);
+                names.Add(owner == null ? Path.GetFileName(changed[i]) : $"{Path.GetFileName(changed[i])}, {owner}'s");
+            }
+            string more = changed.Count > k_PendingNamesShown ? $" and {changed.Count - k_PendingNamesShown} more" : string.Empty;
+            return string.Join("; ", names) + more;
+        }
+
+        // Called (or first in line for a free lock) but held back: says why once, and when it's scripts waiting on disk,
+        // asks for the refresh on behalf of everyone waiting to play. Asking to play says a session's edits are done, so
+        // its own edit claim mustn't hold the refresh back (it would wait behind itself until the claim ran out); the
+        // refresh then runs as soon as nobody else is still editing.
+        static void NoteHold(State state, string why)
+        {
+            string waiting = state.IsHeld ? state.Holder.Owner : state.Queue.Count > 0 ? state.Queue[0].Owner : null;
+            if (waiting == null)
+                return;
+            if (SessionState.GetString(k_HoldReasonKey, string.Empty) != why)
+            {
+                SessionState.SetString(k_HoldReasonKey, why);
+                Debug.Log($"{k_Marker} '{waiting}' waits to start: {why}.");
+            }
+            if (!s_HasPendingScripts || SharedRefresh.IsRefreshing)
+                return;
+            var line = SharedRefresh.Line;
+            var asking = new List<string>();
+            if (state.IsHeld && state.Holder.IsReserved)
+                asking.Add(state.Holder.Owner);
+            foreach (var waiter in state.Queue)
+                asking.Add(waiter.Owner);
+            foreach (string owner in asking)
+            {
+                // A refresh that starts takes in everything on disk: nobody else needs to ask.
+                if (SharedRefresh.IsRefreshing)
+                    break;
+                if (!line.Contains(owner))
+                    SharedRefresh.TryRefresh(owner);
+            }
+        }
+
+        static void ForgetHold() => SessionState.EraseString(k_HoldReasonKey);
+
+        // Queued runs are code (a delegate), which a script reload wipes. Their owners are kept in SessionState so the
+        // ones a reload dropped can be told to call TryRun again; their place in line is kept.
+        static void NoteQueuedRuns() => SessionState.SetString(k_QueuedRunOwnersKey, string.Join("\n", s_QueuedRuns.Keys));
+
+        static void TellDroppedRuns()
+        {
+            string owners = SessionState.GetString(k_QueuedRunOwnersKey, string.Empty);
+            if (owners.Length == 0)
+                return;
+            var state = Load();
+            foreach (string owner in owners.Split('\n'))
+            {
+                if (owner.Length == 0 || s_QueuedRuns.ContainsKey(owner))
+                    continue;
+                bool isInLine = state.Queue.Exists(w => w.Owner == owner) || (state.IsHeld && state.Holder.Owner == owner);
+                if (!isInLine)
+                    continue;
+                WriteNotice(owner, RequeueNotice,
+                    $"A script reload dropped your queued run before it started (its code is gone). You keep your place in line: call TryRun again now, and it starts by itself on your turn.");
+            }
+            NoteQueuedRuns();
+        }
+    }
+}

@@ -1,0 +1,147 @@
+.play-mode-queue {
+    flex-grow: 1;
+    padding: 4px 8px 8px;
+}
+
+.play-mode-queue__section-header {
+    -unity-font-style: bold;
+    margin-top: 10px;
+    margin-bottom: 4px;
+}
+
+/* A block: a top bar of two stats split by a line, then the icon, the title and the purpose. Its colours are the
+   Editor theme's own (a help box, with a tab's darker shade for the top bar), so it reads in the light and dark skin
+   alike. */
+.play-mode-queue__block {
+    margin-bottom: 6px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: var(--unity-colors-helpbox-border);
+    overflow: hidden;
+    background-color: var(--unity-colors-helpbox-background);
+}
+
+.play-mode-queue__block--person {
+    border-color: rgb(70, 140, 255);
+    background-color: rgba(70, 140, 255, 0.16);
+}
+
+.play-mode-queue__block--called {
+    border-color: rgb(225, 160, 30);
+    background-color: rgba(255, 190, 60, 0.16);
+}
+
+.play-mode-queue__block--free {
+    opacity: 0.7;
+}
+
+.play-mode-queue__header {
+    flex-direction: row;
+    align-items: center;
+    padding: 4px 8px;
+    background-color: var(--unity-colors-tab-background);
+    border-bottom-width: 1px;
+    border-bottom-color: var(--unity-colors-helpbox-border);
+    /* Its own rounding, matching the inside of the block's border: the block's clipping doesn't round a child's square
+       corners. */
+    border-top-left-radius: 5px;
+    border-top-right-radius: 5px;
+}
+
+/* Each half: its name on the left, its number on the right, so a changing number never moves the words. */
+.play-mode-queue__stat {
+    flex-grow: 1;
+    flex-basis: 0;
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    min-width: 0;
+}
+
+.play-mode-queue__stat-name {
+    opacity: 0.85;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    flex-shrink: 1;
+    min-width: 0;
+}
+
+.play-mode-queue__stat-value {
+    -unity-font-style: bold;
+    -unity-text-align: middle-right;
+    flex-shrink: 0;
+    margin-left: 6px;
+}
+
+.play-mode-queue__divider {
+    width: 1px;
+    align-self: stretch;
+    margin: 0 10px;
+    /* The theme's text colour, faded: light on the dark skin, dark on the light one. */
+    background-color: var(--unity-colors-label-text);
+    opacity: 0.35;
+}
+
+.play-mode-queue__body {
+    flex-direction: row;
+    align-items: center;
+    padding: 6px 8px;
+}
+
+.play-mode-queue__icon {
+    width: 18px;
+    height: 18px;
+    margin-right: 8px;
+    flex-shrink: 0;
+}
+
+.play-mode-queue__text {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+}
+
+/* An ellipsis needs the label itself to clip, on one line; the tooltip has the text whole. */
+.play-mode-queue__title {
+    -unity-font-style: bold;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.play-mode-queue__purpose {
+    opacity: 0.75;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.play-mode-queue__notice {
+    margin: 6px 0 0;
+}
+
+.play-mode-queue__empty {
+    opacity: 0.6;
+    margin-left: 6px;
+}
+
+/* A waiting block can be dragged to another place in line. */
+.play-mode-queue__block--draggable:hover {
+    border-color: rgb(58, 121, 187);
+}
+
+.play-mode-queue__block--dragging {
+    opacity: 0.5;
+}
+
+/* Where a dragged block would land: a line between the blocks, in the Editor's selection blue. */
+.play-mode-queue__drop-indicator {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 2px;
+    border-radius: 1px;
+    background-color: rgb(58, 121, 187);
+}

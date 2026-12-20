@@ -1,0 +1,79 @@
+/* Laid out like Unity AI Assistant's own pages under Preferences > AI. */
+.coordination-settings {
+    margin-top: 1px;
+    margin-left: 9px;
+    flex-shrink: 1;
+}
+
+#coordinationSettingsHeader {
+    -unity-font-definition: resource("UIPackageResources/Fonts/Inter/Inter-Regular SDF.asset");
+    -unity-font-style: bold;
+    font-size: 19px;
+}
+
+.coordination-settings__content {
+    margin: 6px 4px 10px;
+}
+
+.coordination-settings__row {
+    flex-direction: row;
+    align-items: center;
+    margin-top: 5px;
+}
+
+.coordination-settings__label {
+    -unity-font-definition: resource("UIPackageResources/Fonts/Inter/Inter-Regular SDF.asset");
+    width: 230px;
+}
+
+.coordination-settings__toggle {
+    margin-left: 10px;
+}
+
+.coordination-settings__info {
+    white-space: normal;
+    flex-shrink: 1;
+    margin-top: 8px;
+    margin-right: 14px;
+    opacity: 0.8;
+}
+
+.coordination-settings__section-header {
+    -unity-font-style: bold;
+    margin-top: 16px;
+}
+
+.coordination-settings__help {
+    margin-top: 6px;
+    margin-left: 0;
+    margin-right: 14px;
+}
+
+.coordination-settings__field {
+    margin-left: 10px;
+    width: 220px;
+}
+
+.coordination-settings__number {
+    margin-left: 10px;
+    width: 80px;
+}
+
+.coordination-settings__unit {
+    margin-left: 4px;
+    opacity: 0.8;
+}
+
+.coordination-settings__value {
+    margin-left: 10px;
+    width: 220px;
+}
+
+.coordination-settings__inline-button {
+    margin-left: 4px;
+}
+
+.coordination-settings__button {
+    margin-left: 0;
+    margin-top: 6px;
+}

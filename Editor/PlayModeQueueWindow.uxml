@@ -1,0 +1,10 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <ui:ScrollView class="play-mode-queue">
+        <ui:Label text="Now" class="play-mode-queue__section-header" />
+        <ui:VisualElement name="nowContainer" />
+        <ui:HelpBox name="noticeHelpBox" message-type="Info" class="play-mode-queue__notice" />
+        <ui:Label text="In Line" name="lineHeader" class="play-mode-queue__section-header" />
+        <ui:VisualElement name="lineContainer" />
+        <ui:Label text="Nobody is waiting." name="lineEmptyLabel" class="play-mode-queue__empty" />
+    </ui:ScrollView>
+</ui:UXML>

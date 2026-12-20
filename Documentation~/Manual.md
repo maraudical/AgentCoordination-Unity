@@ -1,0 +1,101 @@
+# Agent Coordination manual
+
+Lets several AI agent sessions (Claude Code, Gemini CLI, Codex, Cursor...) and people drive one open Unity Editor at the same time without stepping on each other. This is the full reference; the [README](../README.md) has the overview.
+
+## The pieces
+
+- **`PlayModeLock`**: one play session at a time, with a first-come queue. `TryRun` takes the lock, enters play mode, ticks each frame (stepping the Editor while it's unfocused), leaves play mode, lets go and calls its `finished` callback; called while the lock is busy, it waits in line and starts on its own. One run per owner can be going or queued at a time (a second queued one replaces the first): to run several in a row, such as the arms of an A/B, start each from the previous run's `finished`, and it takes its turn like any other. A person pressing Play takes a turn in the same line, so agents wait for them calmly. `TryRunTests` does the same for Test Runner runs and writes a report file to wait on. While an AI holds the lock in play mode, a pill at the right end of the toolbar's left group shows the AI's icon and "&lt;AI&gt; - &lt;session&gt;". Hovering it shows the run's purpose; clicking it, or the Stop button, offers **Stop** (the run ends and the agent is told to wait for the person), **Take over** (play mode becomes the person's own and the agent is told to run again once they stop) or **Cancel**.
+- **`SharedRefresh`**: `TryRefresh(owner)` instead of `AssetDatabase.Refresh()`. It holds a refresh back while another session is mid-edit, play mode is on or the lock is held, then refreshes once for everyone waiting.
+- **Window > AI > Play Mode Queue**: who has play mode now (an agent's run or test run, a person playing, or the next in line called to take its turn) and who is waiting, in order, with each one's AI, session, purpose and time, kept up to date. Drag a waiting block to change the order of the line (`PlayModeLock.MoveInQueue`). It says what holds the line up when something does: a person playing, or a scene with unsaved changes.
+- **`CompileStatus`**: after every compile, writes `ok` or `failed: <owners>` to `Temp/CompileStatus.state`, and each error with the session that claimed its file to `Temp/CompileStatus.json`.
+
+## Install and requirements
+
+It's a Unity package, `com.maraudical.agent-coordination`. Add it from its git URL (Package Manager > + > Install package from git URL), or copy this folder into the project's `Packages/` as an embedded package. Turn off **Auto Refresh** (Preferences > Asset Pipeline) so nothing recompiles until someone asks. To run its own tests, list it under `"testables"` in `Packages/manifest.json`.
+
+With Unity's AI Assistant installed, its MCP `RunCommand`, which agents use to call the lock, only compiles against Unity's own assemblies and those defined under `Assets/`. `Editor/RunCommandBridge` makes up for that: an `.asmref` compiles one small script into the Assistant's editor assembly (`Unity.AI.Assistant.Editor`, referenced by its GUID), which adds this package's assembly to `RunCommand`'s references each time scripts load. It uses the Assistant's internal `RunCommandUtils.Builder.AddReferences`, so an Assistant update that renames those breaks the Assistant's whole editor assembly, MCP bridge included, until `Editor/RunCommandBridge` is deleted or fixed. Update the Assistant on purpose, and check it compiles afterwards.
+
+Requirements:
+
+- Unity 6000.5.10f1 or later. It uses the main-toolbar API (6000.3) and the code lifecycle attributes in `Unity.Scripting.LifecycleManagement`, which became public in 6000.5; 6000.5.10f1 is the first release with the statics cleanup fixes it relies on.
+- The Test Framework package (`com.unity.test-framework`).
+- Optional: Unity's AI Assistant (`com.unity.ai.assistant`), for its MCP bridge and `RunCommand`. Any other bridge that runs C# in the Editor works too (see "Other bridges, and AI Assistant as an option").
+
+## Settings and crash recovery
+
+Preferences > AI > Coordination holds the package's settings. They're kept in a `ScriptableSingleton` saved as text in `UserSettings/AgentCoordination.asset`, for this project and user, so agents can read them while the Editor is down (`grep 'm_RecoverFromCrashes: 1' UserSettings/AgentCoordination.asset`).
+
+- **Recover from crashes** (off by default). When the Editor crashes, the first agent to notice claims the recovery while the others wait. It reads the logs, works out whose work caused the crash and tells that session, fixes the cause and starts the Editor again, and keeps trying while it goes on crashing. With it off, agents tell the person and wait.
+
+- **Editor for Agents**: the Unity and system settings that decide how the Editor behaves for agents, who mostly drive it while its window isn't focused. Each field shows the current value and changes it directly, and **Apply Best Settings for Agents** (or `EditorPower.ApplyBestForAgents()`) sets them all at once. An info box gives the best values for agents: Run In Background on, Interaction Mode set to No Throttling, Script Changes While Playing set to Recompile After Finished Playing, Auto Refresh off, power throttling off, the power mode at Best performance and Enter Play Mode without a domain reload.
+  - **Run In Background**: the project's Player setting.
+  - **Interaction Mode** and **Script Changes While Playing**: the user's Preferences > General settings. Recompiling after play mode ends means a compile never breaks or ends a run under way.
+  - **Auto Refresh**: the user's Preferences > Asset Pipeline setting, with a warning while it's on.
+  - **Enter Play Mode**: what entering play mode reloads (Project Settings > Editor, shared with the whole project), with a warning when it reloads the domain: that drops a run under way, and the coordination code expects it not to.
+  - **Power throttling**: the operating system's throttling of the Editor process. On Windows this is EcoQoS, Task Manager's "Efficiency mode"; on macOS it's App Nap. The choice is applied again each time the Editor starts.
+  - **Power mode**: the whole computer's power mode. On Windows it's the Settings > System > Power mode; on Linux, the power-profiles-daemon profile.
+  - The macOS and Linux parts are untested.
+- **Timings**: the play-mode lock's time limit (10 min), the test run time limit (30 min), the time to take a called turn (2 min), how long a place in line lasts (60 min), the edit claim lifetime (20 min), the crash recovery claim lifetime (20 min) and how long the Editor may stop ticking before a waiting agent is told it's unresponsive (90 s). A call that passes no time limit, or `PlayModeLock.DefaultTimeoutSeconds` (0), uses these. A `TryRun` still going at its limit ends itself a few seconds before the lock would lapse.
+
+How it fits together:
+
+- Each time its scripts load, the Editor records how it was started in `Logs/AgentCoordination/Editor.json`: the program, its arguments, the process and the log file. It marks that record when it quits normally. The Hub's own arguments (its session and sign-in token) are left out, and anything named like a secret too.
+- `Recovery~/unity-recovery.ps1` (the `~` keeps Unity from importing it) reads that record to tell a crash from a person closing the Editor. Its commands are `status`, `claim`, `touch`, `collect`, `relaunch`, `release` and `wait`; see the comment at its top. `status` reads `crashed` as soon as the Editor logs its crash, even while the process lives on writing the crash dump, and `relaunch` waits for that process to exit.
+- **Crash alerts.** An agent that just started a run waits on it with `unity-recovery.ps1 wait -Owner <session>` as a background command, so it's woken when the run ends, when a person stops or takes it over, or when the Editor crashes, closes or stops responding. The session that last used play mode hears of a crash at once and can start the recovery. The Editor rewrites `Temp/AgentCoordination.heartbeat` about once a second (`EditorHeartbeat`), and `wait` reports `hung` when it goes stale outside a compile or import. Sessions not waiting on a run still find out at their next Unity call.
+- **Play mode nobody can end.** An agent's play session normally ends itself (`TryRun`'s frame and time limits) or is ended by the agent. When neither can happen, because the agent ran out of usage or closed, or because a compile waiting for play mode to end makes `RunCommand` refuse every call, the Editor ends it by itself. A `TryRun` cut off by a script reload ends at once, with a `lost` notice. Play mode an agent started under its lock ends as soon as that lock runs out or is cleared, with a `lapsed` notice, rather than carrying on as if a person had pressed Play. A live agent can also end its own play session, let go of its lock or leave the line from a shell with `unity-recovery.ps1 stop -Owner <session>`, which the Editor picks up from a file within a second.
+- **Scripts settle before play mode starts.** Unity refreshes the asset database every time play mode starts, Auto Refresh or not, so a script changed on disk would be compiled right then: another session's half-written change breaks the compile for everyone, and the reload after a good compile cuts off the run that was starting. So the lock doesn't start a run or test run while scripts changed on disk haven't been imported (it asks `SharedRefresh` for the refresh, which waits until nobody is still editing), while scripts don't compile, or while a compile or import is under way. The called turn is held open, not lost, and the queued run starts by itself once it's settled. A compile wipes a queued `TryRun` (it's code), so its owner gets a `requeue` notice and keeps its place in line. When the last import was is noted by `ImportClock`; a turn that's been called no longer holds a refresh back, since the lock now waits for the refresh instead.
+- Each recovery keeps its logs, the coordination state at the crash, `evidence.md` and the agent's `diagnosis.md` in `Logs/AgentCoordination/Crashes/<time>`. The settings page's **Show Crash Reports** button opens that folder.
+- When the Editor starts after a crash, the play-mode lock goes to the next in line. The session whose run held it gets a `crashed` notice.
+
+## Which AI holds the lock
+
+The toolbar pill picks the AI in this order:
+
+1. The `agent:` argument of `TryRun`, `TryAcquire` or `TryRunTests`. It's remembered per owner for a day.
+2. For a call made over Unity's MCP bridge, the connected AI apps, when they are all the same AI.
+3. An AI's name in the owner name ("claude-tests").
+4. Otherwise: a grey robot for an AI that couldn't be told apart, and nothing for a person's own run.
+
+Icons live in `Editor/Icons/Agents` as 128 px PNGs: `<name>-light.png` and `<name>-dark.png` for the two Editor skins, or a single `<name>.png` for both. To add an AI, drop its icon there and add an entry to `KnownAgents` in `PlayModeLock.Agents.cs`.
+
+The AI product logos are trademarks of their owners and aren't covered by the package's MIT license (see [LICENSE](../LICENSE.md)); this project isn't affiliated with or endorsed by any of those companies. They're there only to show which AI holds the lock. If you'd rather not ship them, delete them: the pill then shows the grey robot, and you can drop in each company's official icon yourself.
+
+## Instructions for agents
+
+Agents have to know how to use all this, without someone telling them each time. The package keeps its instructions in the project in three layers:
+
+1. **Rules in `AGENTS.md`**, which agents load at the start of every session, so they hold whether or not an agent goes looking for them. `AgentRules.md`, beside this README, is the text. It goes in a marked section, between `<!-- agent-coordination:begin sha256=... -->` and `<!-- agent-coordination:end -->`, made with the file if there isn't one.
+2. **An `@AGENTS.md` import** in `CLAUDE.md` and `GEMINI.md`, in the same kind of section, when the project has those files (they're never made), for tools that read their own file instead.
+3. **A skill**, `unity-agent-coordination`, with the longer how-to and examples (`Skills~/unity-agent-coordination/SKILL.md`), in `.agents/skills` and `.claude/skills`, and in `.gemini/skills` when the project has a `.gemini` folder, for agents that load a skill when a task calls for it.
+
+Each goes in once, the first time the package loads in a project; `ProjectSettings/AgentCoordination.asset` remembers it, so one deleted later stays deleted. After that, every load brings the pieces still there up to date when the package's text changes, unless someone edited them. Each records a hash of the text the package wrote (in its begin marker, or the skill's last line), and an edited one is left as it is, with a warning once per Editor session. **Preferences > AI > Coordination > Agent Instructions** shows each piece's state and can replace edited ones with the package's text. Removing the package takes out the pieces nobody edited.
+
+**Project rules of your own** go outside the package's section. The package never touches anything outside its sections and skill files, and the section tells agents that where the project's rules differ, the project's win. An `AGENTS.md` that already has its own rules for these tools and no section gets no section added; the Console says so once. Any mention of `PlayModeLock`, `SharedRefresh`, `Temp/EditClaims` or `unity-recovery.ps1` counts as its own rules.
+
+The recovery script's path in the rules and the skill is filled in for where the package is: `Packages/...` when it's embedded, `Library/PackageCache/...` when it's installed from git or a registry.
+
+## Safe scene and asset saves
+
+`EditorSceneManager.SaveOpenScenes` and `AssetDatabase.SaveAssets` save everything open or changed, another session's or a person's half-done work included, and `scene.isDirty` can't say whose changes a scene holds. `SceneEdits` is how agents save:
+
+- `SceneEdits.TryRun(owner, scene or scenePath, edits, out blocker)` refuses a scene that already has unsaved changes, unless the caller says they're its own. It also refuses in play mode, while scripts compile and while someone's tests run. Otherwise it makes the edits as one undo step and saves that scene alone, in the same call. A scene that isn't open is opened alongside the others and closed again. If the edits throw, what can be undone is undone, and nothing is saved.
+- `SceneEdits.TryRunOnAsset(owner, asset, edits, out blocker)` does the same for one asset, saved with `AssetDatabase.SaveAssetIfDirty`.
+
+## Several projects open at once
+
+Everything the package keeps is per project (`Temp/`, `Logs/`, `UserSettings/`, `ProjectSettings/`), so two projects never share a lock, a line or a refresh. The risk is the connection: with two Editors open, an agent's bridge can reach the other project's Editor. Agents start each call with `ProjectGuard.Require(@"<their project folder>")`, which throws `WrongProjectException` in any other project's Editor before anything is done.
+
+## State files
+
+Only the Editor writes the files other processes watch: `Temp/PlayModeLock.json` and `.turn`, `Temp/SharedRefresh.state`, `Temp/CompileStatus.state` and `.json`, the heartbeat and the notices. It writes them through `StateFile`, which writes to a temporary file beside the target and then swaps it in. A reader sees the old text or the new, and a crash mid-write leaves the old file whole. When a reader blocks the swap for a moment, it's retried a few times before the file is written in place. Reads let the Editor go on writing, and are retried the same way. A lock file that can't be read is copied aside (`PlayModeLock.unreadable-<time>.json`) and started over, with a warning, rather than leaving a lock nobody can read. The recovery script writes its own files the same way.
+
+A normal quit deletes `Temp/`, and the lock and line with it: after a restart, the lock is free and the line empty.
+
+## Other bridges, and AI Assistant as an option
+
+The package doesn't depend on Unity's AI Assistant. With it installed, the package's asmdef defines `AGENT_COORDINATION_AI_ASSISTANT` (`versionDefines`), and two things switch on:
+
+- The **RunCommand bridge** (`Editor/RunCommandBridge`). Its `.asmref` compiles a small script into the Assistant's editor assembly to add this package to `RunCommand`'s references. Without the Assistant, Unity skips the `.asmref`, the script falls back into this package's assembly, and `#if !AGENT_COORDINATION_CORE` leaves it out there.
+- **Telling which AI made a call** from the AI apps connected to the Assistant's MCP bridge. Without it, the `agent:` argument and the owner's name still tell the toolbar which AI it is.
+
+Other bridges that run C# in the Editor compile against every loaded assembly, so agents call `PlayModeLock`, `SharedRefresh`, `SceneEdits` and the rest directly, with no bridge of their own. They should always pass `agent:`. The shell side (the `Temp/` state files and `unity-recovery.ps1`) works with any agent whatever its bridge.

@@ -1,0 +1,33 @@
+{
+  "name": "com.maraudical.agent-coordination",
+  "version": "0.1.0",
+  "displayName": "Agent Coordination",
+  "description": "Lets several AI agent sessions and people share one open Unity Editor: a play-mode lock with a queue, shared refreshes, compile status by owner, and crash recovery.",
+  "license": "MIT",
+  "dependencies": {
+    "com.unity.test-framework": "1.4.5"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/maraudical/AgentCoordinator-Unity.git"
+  },
+  "unity": "6000.5",
+  "unityRelease": "10f1",
+  "keywords": [
+    "ai",
+    "agents",
+    "coordination",
+    "play mode",
+    "mcp",
+    "editor"
+  ],
+  "author": {
+    "name": "Grady Milligan",
+    "email": "gradymilligan@icloud.com",
+    "url": "https://gradymilligan.com/"
+  },
+  "documentationUrl": "https://github.com/maraudical/AgentCoordinator-Unity/blob/main/Documentation~/Manual.md",
+  "changelogUrl": "https://github.com/maraudical/AgentCoordinator-Unity/blob/main/CHANGELOG.md",
+  "licensesUrl": "https://github.com/maraudical/AgentCoordinator-Unity/blob/main/LICENSE.md",
+  "type": "tool"
+}
