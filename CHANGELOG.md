@@ -1,6 +1,6 @@
 # Change Log:
 
-## 0.1.0
+## 1.0.0
 - Feature: Play-mode lock with a first-come queue shared by agents and people, with runs that start and end by themselves
 - Feature: Play Mode Queue window, with drag to reorder the line
 - Feature: Toolbar pill showing which AI holds play mode, with Stop and Take over for people
@@ -13,4 +13,3 @@
 - Feature: Settings page with the best Editor settings for agents
 - Feature: Edit claims for any file, folder or pattern, enforced by a pre-edit guard for each agent tool and a git pre-commit check
 - Feature: Messages between sessions, and an event journal of who did what (fed into crash evidence)
-- Feature: Sessions panel in the Play Mode Queue window: each agent around, what it's doing, its claims and unread messages

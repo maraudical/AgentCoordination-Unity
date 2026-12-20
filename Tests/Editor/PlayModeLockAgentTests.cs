@@ -60,5 +60,9 @@ namespace AgentCoordination.Tests
             bool hasBoth = File.Exists($"{folder}/{agent.IconName}-light.png") && File.Exists($"{folder}/{agent.IconName}-dark.png");
             Assert.That(hasOne || hasBoth, $"{agent.Name} has no icon in {folder}");
         }
+
+        [Test]
+        public void OwnerWithNoKnownAIStillGetsAnIcon() =>
+            Assert.That(PlayModeLock.IconOf(null), Is.EqualTo(PlayModeLock.IconOf(PlayModeLock.OtherAgent)));
     }
 }

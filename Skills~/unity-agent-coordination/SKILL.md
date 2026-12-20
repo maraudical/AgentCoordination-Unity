@@ -200,7 +200,7 @@ $R events -Count 30                  # who took play mode, refreshed, claimed, m
 
 From C#: `AgentMessages.Send(from, to, text)`, `AgentMessages.ReadNew(owner)`. A background `wait` ends with `message`
 (exit 5) when one arrives for you: read it, answer if it asks something, then start the wait again if your run is still
-going. The Play Mode Queue window lists every session around, with its claims and unread messages.
+going.
 
 Keep scratch files out of `Assets/` (anyone's refresh imports them). Move or delete scripts with
 `AssetDatabase.MoveAsset` / `DeleteAsset`, not from a shell.

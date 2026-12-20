@@ -10,7 +10,6 @@ Lets several AI agent sessions (Claude Code, Gemini CLI, Codex, Cursor...) and p
 - **`CompileStatus`**: after every compile, writes `ok` or `failed: <owners>` to `Temp/CompileStatus.state`, and each error with the session that claimed its file to `Temp/CompileStatus.json`. A compile that fails with errors Unity doesn't report per file (code generation, say) is still reported as failed, pointing at the Console.
 - **Edit claims and the edit guard**: each session lists what it's changing in `Temp/EditClaims/<owner>.claim` (files, folders, patterns). The edit guard turns that into a rule every agent keeps, whatever AI it is: see [Edit claims and the edit guard](#edit-claims-and-the-edit-guard).
 - **Messages and the event journal**: sessions write to each other through inboxes in `Logs/AgentCoordination/Messages`, and everything that happens (play mode, the line, refreshes, compiles, claims, saves, messages, refused edits, crash recoveries) is recorded in `Logs/AgentCoordination/Events.jsonl`. See [Messages and the event journal](#messages-and-the-event-journal).
-- **Sessions panel**: the bottom of the Play Mode Queue window lists every session around (holding or waiting for play mode, editing, or seen in the last two hours) with its AI's icon, what it's doing, when it was last seen, its claims and unread messages.
 
 ## Install and requirements
 

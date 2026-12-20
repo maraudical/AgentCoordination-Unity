@@ -2,7 +2,7 @@
 <p align="center">
   <a href="https://unity.com/releases/editor/archive"><img src="https://img.shields.io/badge/unity-6000.5%20or%20later-green.svg" alt="Unity 6000.5 or later"></a>
   <a href="./LICENSE.md"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
-  <a href="./package.json"><img src="https://img.shields.io/badge/version-0.1.0-blue" alt="version"></a>
+  <a href="./package.json"><img src="https://img.shields.io/badge/version-1.0.0-blue" alt="version"></a>
 </p>
 <p align="center">
   <strong>Agent Coordination</strong> lets several AI agent sessions and people share one open Unity Editor at the same time, without stepping on each other's play mode, compiles or scenes.
@@ -26,7 +26,6 @@
 - A fallback for **agents that go away** (out of usage, closed): their play session ends by itself
 - **Edit claims every agent keeps**: a pre-edit guard for Claude Code, Copilot, Gemini CLI, Codex, Cursor, Devin, Kiro and Antigravity, plus a git pre-commit check, keeps each session off files, prefabs and scenes another has claimed
 - **Messages between sessions**, whatever AI each one is, and a lasting journal of who did what
-- A **Sessions** panel showing every agent around, what it's doing, its claims and unread messages
 - **Safe saves** that never save another session's half-done scene or asset
 - Agent instructions **kept up to date** in `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` and a skill, without touching your own rules
 

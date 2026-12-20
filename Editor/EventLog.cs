@@ -11,7 +11,7 @@ namespace AgentCoordination
     /// A lasting record of who did what in this Editor, one JSON object per line in <see cref="FilePath"/>: the
     /// play-mode lock and its line, notices, refreshes, compiles, edit claims coming and going, scene saves, messages
     /// between sessions, edits the guard refused and crash recoveries (the recovery script writes those). It answers
-    /// "who did what, when" after the fact, feeds a crash's evidence and tells the Play Mode Queue window who's around.
+    /// "who did what, when" after the fact, and feeds a crash's evidence.
     /// Kept in <c>Logs/</c>, so it outlives Editor restarts; it rolls over to <c>Events.1.jsonl</c> past
     /// <see cref="MaxBytes"/>.
     /// </summary>
@@ -124,21 +124,6 @@ namespace AgentCoordination
             if (entries.Count > count)
                 entries.RemoveRange(0, entries.Count - count);
             return entries;
-        }
-
-        /// <summary>When each session last did anything on record, from the last <paramref name="count"/> entries.</summary>
-        public static Dictionary<string, DateTime> LastActivity(int count = 500)
-        {
-            var last = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
-            foreach (var entry in ReadRecent(count))
-            {
-                if (string.IsNullOrEmpty(entry.Owner))
-                    continue;
-                var time = entry.TimeUtc;
-                if (!last.TryGetValue(entry.Owner, out var known) || time > known)
-                    last[entry.Owner] = time;
-            }
-            return last;
         }
     }
 }

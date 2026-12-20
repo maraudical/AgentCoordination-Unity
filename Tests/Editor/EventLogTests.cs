@@ -55,25 +55,5 @@ namespace AgentCoordination.Tests
             EventLog.Write("lock.taken", "B");
             Assert.That(EventLog.ReadRecent().ConvertAll(e => e.Owner), Is.EqualTo(new[] { "A", "B" }));
         }
-
-        [Test]
-        public void LastActivityIsEachSessionsLatest()
-        {
-            File.WriteAllText(EnsureFolder(),
-                "{\"Time\":\"2026-12-19T10:00:00.0000000Z\",\"Kind\":\"lock.taken\",\"Owner\":\"A\",\"Detail\":\"\"}\n" +
-                "{\"Time\":\"2026-12-19T11:00:00.0000000Z\",\"Kind\":\"claim.written\",\"Owner\":\"B\",\"Detail\":\"\"}\n" +
-                "{\"Time\":\"2026-12-19T12:00:00.0000000Z\",\"Kind\":\"lock.released\",\"Owner\":\"A\",\"Detail\":\"\"}\n" +
-                "{\"Time\":\"2026-12-19T12:30:00.0000000Z\",\"Kind\":\"refresh.done\",\"Owner\":\"\",\"Detail\":\"\"}\n");
-            var last = EventLog.LastActivity();
-            Assert.That(last.Keys, Is.EquivalentTo(new[] { "A", "B" }));
-            Assert.That(last["A"], Is.EqualTo(new DateTime(2026, 12, 19, 12, 0, 0, DateTimeKind.Utc)));
-            Assert.That(last["b"], Is.EqualTo(new DateTime(2026, 12, 19, 11, 0, 0, DateTimeKind.Utc)), "Owner names match whatever their case.");
-        }
-
-        string EnsureFolder()
-        {
-            Directory.CreateDirectory(m_Folder);
-            return EventLog.s_Path;
-        }
     }
 }

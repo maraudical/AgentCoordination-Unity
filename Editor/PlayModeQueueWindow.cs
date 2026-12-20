@@ -8,11 +8,10 @@ namespace AgentCoordination
 {
     /// <summary>
     /// Window &gt; AI &gt; Play Mode Queue: who has play mode now (an agent's run, a test run, a person playing, or someone
-    /// called to take their turn) and who is waiting, in order, kept up to date; then every session around (its AI, what
-    /// it's doing, its edit claims and unread messages: <see cref="AgentPresence"/>). The layout is in PlayModeQueueWindow.uxml
+    /// called to take their turn) and who is waiting, in order, kept up to date. The layout is in PlayModeQueueWindow.uxml
     /// and the styling in PlayModeQueueWindow.uss, beside this script.
     /// </summary>
-    public sealed partial class PlayModeQueueWindow : EditorWindow
+    public sealed class PlayModeQueueWindow : EditorWindow
     {
         const string k_MenuPath = "Window/AI/Play Mode Queue";
         const string k_Title = "Play Mode Queue";
@@ -72,7 +71,6 @@ namespace AgentCoordination
 
             Refresh();
             rootVisualElement.schedule.Execute(Refresh).Every(k_RefreshMilliseconds);
-            CreateSessionsGUI();
         }
 
         // Read from the lock's file each time. The blocks stay: only what changed in them is set (a time, a name), so they
