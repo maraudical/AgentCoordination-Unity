@@ -42,7 +42,7 @@
 1. Add the **Agent Coordination** through the package manager
 > [Install via git](Documentation~/Manual.md#install-and-requirements) with this URL: 
 >```
->https://github.com/maraudical/AgentCoordinator-Unity.git
+>https://github.com/maraudical/AgentCoordination-Unity.git
 >```
 2. Open **Preferences > AI > Coordination** and press **Apply Best Settings for Agents**
 3. Check the **agent instructions** the package added to `AGENTS.md`, and put your own rules outside its section
