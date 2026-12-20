@@ -55,6 +55,14 @@
                     <ui:Button text="Replace With the Package's Instructions" name="replaceAgentRulesButton" tooltip="Writes the package's current instructions over any it put in before, including ones edited by hand. Puts back none that were deleted, and leaves the rest of each file as it is." class="coordination-settings__button" />
                 </ui:VisualElement>
 
+                <ui:Label text="Edit Guard" class="coordination-settings__section-header" />
+                <ui:VisualElement class="coordination-settings__row">
+                    <ui:Label text="Guard claimed files" tooltip="A project setting: registers the package's edit guard as each agent tool's pre-edit hook and as the git pre-commit check, so an agent can't change a file another session has claimed." class="coordination-settings__label" />
+                    <ui:Toggle name="editGuardToggle" class="coordination-settings__toggle" />
+                </ui:VisualElement>
+                <ui:Label text="Edit claims (Temp/EditClaims) say what each session is editing. With the guard on, an agent that tries to change a file, prefab, scene or setting another session has claimed is refused and told whose it is, whatever AI it is: Claude Code, GitHub Copilot, Devin / Windsurf and Cursor through .claude/settings.local.json, Gemini CLI, Codex, Kiro and Antigravity through their own hook files, where the project has their folders. The git pre-commit check covers the rest (and people). Only the package's own entry in each file is touched." class="coordination-settings__info" />
+                <ui:Label name="editGuardStatusLabel" class="coordination-settings__info" />
+
                 <ui:Label text="Timings" class="coordination-settings__section-header" />
                 <ui:Label text="How long the play-mode lock, the line, edit claims and crash recovery wait. Agents' shell commands read these too." class="coordination-settings__info" />
                 <ui:VisualElement class="coordination-settings__row">

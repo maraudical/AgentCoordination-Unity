@@ -8,10 +8,11 @@ namespace AgentCoordination
 {
     /// <summary>
     /// Window &gt; AI &gt; Play Mode Queue: who has play mode now (an agent's run, a test run, a person playing, or someone
-    /// called to take their turn) and who is waiting, in order, kept up to date. The layout is in PlayModeQueueWindow.uxml
+    /// called to take their turn) and who is waiting, in order, kept up to date; then every session around (its AI, what
+    /// it's doing, its edit claims and unread messages: <see cref="AgentPresence"/>). The layout is in PlayModeQueueWindow.uxml
     /// and the styling in PlayModeQueueWindow.uss, beside this script.
     /// </summary>
-    public sealed class PlayModeQueueWindow : EditorWindow
+    public sealed partial class PlayModeQueueWindow : EditorWindow
     {
         const string k_MenuPath = "Window/AI/Play Mode Queue";
         const string k_Title = "Play Mode Queue";
@@ -19,6 +20,7 @@ namespace AgentCoordination
 
         const string k_BlockClass = "play-mode-queue__block";
         const string k_BlockPersonClass = "play-mode-queue__block--person";
+        const string k_BlockAgentPlayingClass = "play-mode-queue__block--agent-playing";
         const string k_BlockCalledClass = "play-mode-queue__block--called";
         const string k_BlockFreeClass = "play-mode-queue__block--free";
         const string k_BlockDraggableClass = "play-mode-queue__block--draggable";
@@ -70,6 +72,7 @@ namespace AgentCoordination
 
             Refresh();
             rootVisualElement.schedule.Execute(Refresh).Every(k_RefreshMilliseconds);
+            CreateSessionsGUI();
         }
 
         // Read from the lock's file each time. The blocks stay: only what changed in them is set (a time, a name), so they
@@ -223,9 +226,9 @@ namespace AgentCoordination
             string left = Duration(holder.Expires - now);
             if (holder.IsByHand)
             {
-                return new Block(new Stat("Playing", held), new Stat("Ends", "when they stop"),
+                return new Block(new Stat("Playing", held), new Stat("Ends", "\u221E"),
                     EditorGUIUtility.IconContent("d_PlayButton").image, "A person is playing",
-                    "Pressed Play in the Editor. The line waits until they stop; everyone keeps their place.", k_BlockPersonClass);
+                    "Play was pressed in the Editor. Waiting until it has ended.", k_BlockPersonClass);
             }
 
             var agent = PlayModeLock.AgentOf(holder.Owner);
@@ -235,9 +238,10 @@ namespace AgentCoordination
                     Title(agent, holder.Owner), holder.Purpose, k_BlockCalledClass);
             }
 
-            string doing = holder.IsTestRun ? "Running tests" : EditorApplication.isPlaying ? "Playing" : "Holding";
+            bool isPlaying = !holder.IsTestRun && EditorApplication.isPlaying;
+            string doing = holder.IsTestRun ? "Running tests" : isPlaying ? "Playing" : "Holding";
             return new Block(new Stat(doing, held), new Stat("Ends in", left), PlayModeLock.IconOf(agent), Title(agent, holder.Owner),
-                holder.Purpose, null);
+                holder.Purpose, isPlaying ? k_BlockAgentPlayingClass : null);
         }
 
         static Block WaiterBlock(int place, PlayModeLock.Waiter waiter)
@@ -316,7 +320,7 @@ namespace AgentCoordination
         // the purpose. Show sets only what differs from what it shows already.
         sealed class BlockView
         {
-            static readonly string[] k_Modifiers = { k_BlockPersonClass, k_BlockCalledClass, k_BlockFreeClass };
+            static readonly string[] k_Modifiers = { k_BlockPersonClass, k_BlockAgentPlayingClass, k_BlockCalledClass, k_BlockFreeClass };
 
             public readonly VisualElement Root = new();
             /// <summary>Whose block it is in the line (null for the block on top).</summary>

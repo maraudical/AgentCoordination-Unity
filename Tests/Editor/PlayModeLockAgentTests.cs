@@ -18,6 +18,11 @@ namespace AgentCoordination.Tests
         [TestCase("Copilot (GPT-5)", "GitHub Copilot")]
         [TestCase("Unity AI Assistant", "Unity AI")]
         [TestCase("xAI Grok", "Grok")]
+        [TestCase("xAI", "Grok")]
+        [TestCase("DeepSeek", "DeepSeek")]
+        [TestCase("OpenAI", "OpenAI")]
+        [TestCase("ChatGPT", "OpenAI")]
+        [TestCase("Windsurf", "Windsurf")]
         public void AgentNamesMatchTheirAI(string name, string expected)
         {
             Assert.That(PlayModeLock.IdentifyAgent(name)?.Name, Is.EqualTo(expected));

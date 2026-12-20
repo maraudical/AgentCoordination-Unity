@@ -6,5 +6,8 @@
         <ui:Label text="In Line" name="lineHeader" class="play-mode-queue__section-header" />
         <ui:VisualElement name="lineContainer" />
         <ui:Label text="Nobody is waiting." name="lineEmptyLabel" class="play-mode-queue__empty" />
+        <ui:Label text="Sessions" name="sessionsHeader" class="play-mode-queue__section-header" />
+        <ui:VisualElement name="sessionsContainer" class="play-mode-queue__sessions" />
+        <ui:Label text="No sessions seen in the last two hours." name="sessionsEmptyLabel" class="play-mode-queue__empty" />
     </ui:ScrollView>
 </ui:UXML>

@@ -97,17 +97,19 @@ namespace AgentCoordination
 
         /// <summary>
         /// The known AI that <paramref name="name"/> (an agent or session name) points to, or null. Matched at the start
-        /// of a word, ignoring case and punctuation, with camel case split: "Claude Code", "claude-code", "MyClaudeRun"
-        /// and "GPT-5" all match.
+        /// of a word, ignoring case and punctuation, with camel case split or not: "Claude Code", "claude-code",
+        /// "MyClaudeRun", "GPT-5" and "DeepSeek" all match.
         /// </summary>
         public static Agent IdentifyAgent(string name)
         {
             if (string.IsNullOrWhiteSpace(name))
                 return null;
-            string words = Words(name);
+            // Split at camel case for "MyClaudeRun", and not for a name written in camel case itself ("DeepSeek", "OpenAI").
+            string words = Words(name, shouldSplitCamelCase: true);
+            string wholeWords = Words(name, shouldSplitCamelCase: false);
             foreach (var agent in KnownAgents)
             {
-                if (agent.Matches(words))
+                if (agent.Matches(words) || agent.Matches(wholeWords))
                     return agent;
             }
             return null;
@@ -145,9 +147,13 @@ namespace AgentCoordination
             return guessed;
         }
 
-        /// <summary>The icon for <paramref name="agent"/> in the current Editor skin; the grey robot if its file is missing.</summary>
+        /// <summary>
+        /// The icon for <paramref name="agent"/> in the current Editor skin; the grey robot if its file is missing, or for
+        /// no agent at all.
+        /// </summary>
         public static Texture2D IconOf(Agent agent)
         {
+            agent ??= OtherAgent;
             string key = agent.IconName + (EditorGUIUtility.isProSkin ? "-dark" : "-light");
             if (s_AgentIcons.TryGetValue(key, out var icon) && icon != null)
                 return icon;
@@ -234,8 +240,8 @@ namespace AgentCoordination
 #endif
         }
 
-        // " my claude run 2": lower case, words split at punctuation and camel case, each word after a space.
-        static string Words(string name)
+        // " my claude run 2": lower case, words split at punctuation (and at camel case if asked), each word after a space.
+        static string Words(string name, bool shouldSplitCamelCase)
         {
             var sb = new StringBuilder(name.Length + 8).Append(' ');
             char previous = ' ';
@@ -248,7 +254,7 @@ namespace AgentCoordination
                     previous = ' ';
                     continue;
                 }
-                if (char.IsUpper(c) && char.IsLower(previous))
+                if (shouldSplitCamelCase && char.IsUpper(c) && char.IsLower(previous))
                     sb.Append(' ');
                 sb.Append(char.ToLowerInvariant(c));
                 previous = c;

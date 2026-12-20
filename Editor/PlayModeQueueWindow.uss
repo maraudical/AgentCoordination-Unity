@@ -21,9 +21,16 @@
     background-color: var(--unity-colors-helpbox-background);
 }
 
-.play-mode-queue__block--person {
+/* An agent in play mode. */
+.play-mode-queue__block--agent-playing {
     border-color: rgb(70, 140, 255);
     background-color: rgba(70, 140, 255, 0.16);
+}
+
+/* A person in play mode. */
+.play-mode-queue__block--person {
+    border-color: rgb(60, 180, 90);
+    background-color: rgba(60, 180, 90, 0.16);
 }
 
 .play-mode-queue__block--called {
@@ -122,6 +129,12 @@
     margin: 6px 0 0;
 }
 
+/* The help box stretches its icon to the text's height, which leaves it level with the first line; centred, it sits
+   beside text of any length. */
+.play-mode-queue__notice .unity-help-box__icon {
+    align-self: center;
+}
+
 .play-mode-queue__empty {
     opacity: 0.6;
     margin-left: 6px;
@@ -144,4 +157,67 @@
     height: 2px;
     border-radius: 1px;
     background-color: rgb(58, 121, 187);
+}
+
+/* Who's around: one row per session, in a box like the blocks but lighter, its rows split by a line. */
+.play-mode-queue__sessions {
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: var(--unity-colors-helpbox-border);
+    overflow: hidden;
+}
+
+.play-mode-queue__session {
+    flex-direction: row;
+    align-items: center;
+    padding: 5px 8px;
+    border-bottom-width: 1px;
+    border-bottom-color: var(--unity-colors-helpbox-border);
+}
+
+.play-mode-queue__session:last-child {
+    border-bottom-width: 0;
+}
+
+.play-mode-queue__session-icon {
+    width: 16px;
+    height: 16px;
+    margin-right: 8px;
+    flex-shrink: 0;
+}
+
+.play-mode-queue__session-text {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+}
+
+/* The name on the left, what it's doing and when on the right, so a changing time never moves the name. */
+.play-mode-queue__session-top {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    min-width: 0;
+}
+
+.play-mode-queue__session-title {
+    -unity-font-style: bold;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    flex-shrink: 1;
+    min-width: 0;
+}
+
+.play-mode-queue__session-state {
+    opacity: 0.85;
+    flex-shrink: 0;
+    margin-left: 8px;
+}
+
+.play-mode-queue__session-detail {
+    opacity: 0.7;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
 }

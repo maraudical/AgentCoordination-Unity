@@ -43,6 +43,7 @@ namespace AgentCoordination
             if (now < s_NextBeat)
                 return;
             s_NextBeat = now + k_IntervalSeconds;
+            EventLog.NoteClaims();
             // Written in one step like the other state files: the recovery script reads the process ID from it, and half
             // a number would name the wrong process. A failed beat is warned about once; the next one tries again.
             using var process = Process.GetCurrentProcess();

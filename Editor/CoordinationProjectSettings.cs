@@ -17,6 +17,7 @@ namespace AgentCoordination
         [SerializeField] bool m_HasSetUpPointers;
         [SerializeField] bool m_HasSetUpSkills;
         [SerializeField] bool m_HasReportedOwnRules;
+        [SerializeField] bool m_EnableEditGuard = true;
 
         /// <summary>
         /// True once <see cref="AgentRules"/> has dealt with the project's AGENTS.md (added the rules, or found its own),
@@ -47,6 +48,16 @@ namespace AgentCoordination
         {
             get => instance.m_HasReportedOwnRules;
             set => Set(ref instance.m_HasReportedOwnRules, value);
+        }
+
+        /// <summary>
+        /// True while <see cref="EditGuard"/> keeps agents off files other sessions have claimed (on by default): it's
+        /// registered as each agent tool's pre-edit hook and as the git pre-commit check.
+        /// </summary>
+        public static bool EnableEditGuard
+        {
+            get => instance.m_EnableEditGuard;
+            set => Set(ref instance.m_EnableEditGuard, value);
         }
 
         static void Set(ref bool field, bool value)

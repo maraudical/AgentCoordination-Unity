@@ -66,6 +66,7 @@ namespace AgentCoordination
                 line.Add(owner);
                 WriteLine(line);
             }
+            EventLog.Write("refresh.asked", owner);
             // Files were just written: the play-mode lock looks at the scripts on disk again before letting anyone start.
             PlayModeLock.CheckScriptsSoon();
             if (IsHeldBack(line, out string reason))
@@ -113,6 +114,7 @@ namespace AgentCoordination
                     ImportClock.NoteRefreshDone();
                     PlayModeLock.CheckScriptsSoon();
                     WriteState("done " + DateTime.Now.ToString("HH:mm:ss"));
+                    EventLog.Write("refresh.done", string.Empty);
                 }
                 return;
             }
@@ -138,6 +140,7 @@ namespace AgentCoordination
             WriteState("refreshing");
             Debug.Log($"{k_Marker} Refreshing for {string.Join(", ", line)}.");
             ImportClock.NoteRefreshStarting();
+            EventLog.Write("refresh.started", string.Empty, "for " + string.Join(", ", line));
             AssetDatabase.Refresh();
             Listen();
         }
@@ -156,22 +159,22 @@ namespace AgentCoordination
             else if (EditorApplication.isCompiling || EditorApplication.isUpdating)
                 reason = "Unity is compiling or importing";
             else
-            {
-                var editing = EditingOwners().Where(o => !line.Contains(o)).ToList();
-                reason = editing.Count > 0 ? "still editing: " + string.Join(", ", editing) : null;
-            }
+                reason = EditingHoldReason(EditingOwners(), line);
             return reason != null;
         }
 
-        // Owners whose edit claims are fresh (written within the claim lifetime).
-        static IEnumerable<string> EditingOwners()
+        /// <summary>
+        /// Why sessions still editing hold a refresh back, or null when none does: a fresh claim holds it back, unless its
+        /// owner is in the refresh's line (asking for the refresh says its edits are done).
+        /// </summary>
+        internal static string EditingHoldReason(IEnumerable<string> editing, ICollection<string> line)
         {
-            if (!Directory.Exists(CompileStatus.ClaimsDirectory))
-                yield break;
-            foreach (var path in Directory.GetFiles(CompileStatus.ClaimsDirectory, "*" + CompileStatus.ClaimExtension))
-                if ((DateTime.UtcNow - File.GetLastWriteTimeUtc(path)).TotalMinutes <= CompileStatus.ClaimLifetimeMinutes)
-                    yield return Path.GetFileNameWithoutExtension(path);
+            var others = editing.Where(o => !line.Contains(o)).ToList();
+            return others.Count > 0 ? "still editing: " + string.Join(", ", others) : null;
         }
+
+        // Owners whose edit claims are fresh (written within the claim lifetime).
+        static IEnumerable<string> EditingOwners() => EditClaims.EditingOwners();
 
         static void Wait(string reason)
         {

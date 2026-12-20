@@ -48,6 +48,7 @@ namespace AgentCoordination
 
         const string k_Marker = "[AgentCoordination]";
         const string k_RecoveryScriptToken = "{{RecoveryScript}}";
+        const string k_EditGuardScriptToken = "{{EditGuardScript}}";
         const string k_SkillHashPrefix = "<!-- agent-coordination:sha256=";
         const string k_WarnedKey = "AgentCoordination.AgentRules.Warned";
 
@@ -393,7 +394,8 @@ namespace AgentCoordination
             string root = PackageRoot();
             if (root == null || !StateFile.TryRead(Path.Combine(root, relativePath), out string read))
                 return false;
-            text = read.Replace(k_RecoveryScriptToken, ProjectRelative(Path.Combine(root, "Recovery~", "unity-recovery.ps1")));
+            text = read.Replace(k_RecoveryScriptToken, ProjectRelative(Path.Combine(root, "Recovery~", "unity-recovery.ps1")))
+                .Replace(k_EditGuardScriptToken, ProjectRelative(Path.Combine(root, "Recovery~", EditGuard.ScriptName)));
             return true;
         }
 

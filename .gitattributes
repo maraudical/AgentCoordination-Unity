@@ -1,0 +1,11 @@
+# Line endings: stored as LF, checked out as the platform likes. Unity reads either.
+* text=auto
+
+# Windows scripts keep CRLF, so PowerShell on Windows reads them as written.
+*.ps1 text eol=crlf
+
+# Binary files: never touched.
+*.png binary
+*.jpg binary
+*.psd binary
+*.dll binary

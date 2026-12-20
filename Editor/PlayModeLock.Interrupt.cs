@@ -61,6 +61,7 @@ namespace AgentCoordination
         static void WriteNotice(string owner, string kind, string message)
         {
             StateFile.TryWrite(NoticePathOf(owner), $"{kind}\n{message}\n");
+            EventLog.Write("notice." + kind, owner, message);
             Debug.LogWarning($"{k_Marker} '{owner}': {message}");
         }
 

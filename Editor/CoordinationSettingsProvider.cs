@@ -66,7 +66,24 @@ namespace AgentCoordination
 
             BuildEditorForAgents(root);
             BuildAgentInstructions(root);
+            BuildEditGuard(root);
             BuildTimings(root);
+        }
+
+        static void BuildEditGuard(VisualElement root)
+        {
+            var toggle = root.Q<Toggle>("editGuardToggle");
+            var status = root.Q<Label>("editGuardStatusLabel");
+            // Missing while the page's .uxml is older than this script.
+            if (toggle == null || status == null)
+                return;
+            status.text = EditGuard.Describe();
+            toggle.SetValueWithoutNotify(EditGuard.IsEnabled);
+            toggle.RegisterValueChangedCallback(evt =>
+            {
+                EditGuard.IsEnabled = evt.newValue;
+                status.text = EditGuard.Describe();
+            });
         }
 
         static void BuildAgentInstructions(VisualElement root)

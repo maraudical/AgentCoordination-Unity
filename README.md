@@ -9,8 +9,10 @@
 </p><br>
 
 <p align="center">
-  <img src="Documentation~/Images/play-mode-queue.png" height="400" alt="The Play Mode Queue window: one session playing, four waiting">
-  <img src="Documentation~/Images/toolbar-pills.png" height="260" alt="The toolbar pill for Claude, Gemini, OpenAI, Cursor and GitHub Copilot sessions">
+  <img src="Documentation~/Images/toolbar-pills.png" width="434" alt="The toolbar pill for Claude, Gemini, OpenAI, Cursor and GitHub Copilot sessions">
+</p>
+<p align="center">
+  <img src="Documentation~/Images/play-mode-queue.png" width="434" alt="The Play Mode Queue window: one session playing, four waiting">
 </p><br>
 
 # Features
@@ -22,6 +24,9 @@
 - Play mode waits for scripts to **settle** and for compile errors to be fixed, so nobody's half-written change breaks a run
 - **Crash recovery**: the first agent to notice works out the cause, tells whoever caused it, fixes it and starts the Editor again
 - A fallback for **agents that go away** (out of usage, closed): their play session ends by itself
+- **Edit claims every agent keeps**: a pre-edit guard for Claude Code, Copilot, Gemini CLI, Codex, Cursor, Devin, Kiro and Antigravity, plus a git pre-commit check, keeps each session off files, prefabs and scenes another has claimed
+- **Messages between sessions**, whatever AI each one is, and a lasting journal of who did what
+- A **Sessions** panel showing every agent around, what it's doing, its claims and unread messages
 - **Safe saves** that never save another session's half-done scene or asset
 - Agent instructions **kept up to date** in `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` and a skill, without touching your own rules
 
@@ -55,4 +60,4 @@ Check the [documentation](Documentation~/Manual.md) for more information.
 # License
 [MIT](./LICENSE.md), except the AI product logos.
 
-AI product names and logos are trademarks of their respective owners. They're shown only to say which AI is using the Editor, they aren't covered by the MIT license, and this project isn't affiliated with or endorsed by any of those companies. See [LICENSE](./LICENSE.md) for details.
+AI product names and logos are trademarks of their respective owners. They're shown only to say which AI is using the Editor, they aren't covered by the MIT license, and this project isn't affiliated with or endorsed by any of those companies. See [TRADEMARKS](./TRADEMARKS.md) for details.

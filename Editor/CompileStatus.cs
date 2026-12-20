@@ -22,10 +22,10 @@ namespace AgentCoordination
     /// <item><c>Temp/CompileStatus.json</c>: each error with its file, line, message and the session that claims the
     /// file.</item>
     /// </list>
-    /// <para>Edit claims: a session about to change files writes their project-relative paths, one per line, to
-    /// <c>Temp/EditClaims/&lt;owner&gt;.claim</c> (plain text, so it can be written from a shell), rewrites it as the
-    /// change grows, and deletes it once its change compiles. A claim not written for <see cref="ClaimLifetimeMinutes"/>
-    /// is stale: it still names the owner but is marked stale, so others know they can ask the user about it.</para>
+    /// <para>Edit claims (<see cref="EditClaims"/>): a session about to change files writes their project-relative paths,
+    /// folders or patterns, one per line, to <c>Temp/EditClaims/&lt;owner&gt;.claim</c>, rewrites it as the change grows,
+    /// and deletes it once its change compiles. A claim not written for <see cref="ClaimLifetimeMinutes"/> is stale: it
+    /// still names the owner but is marked stale, so others know they can ask the user about it.</para>
     /// </remarks>
     [NoAutoStaticsCleanup]
     public static partial class CompileStatus
@@ -54,10 +54,11 @@ namespace AgentCoordination
 
         public const string StatePath = "Temp/CompileStatus.state";
         public const string ReportPath = "Temp/CompileStatus.json";
-        public const string ClaimsDirectory = "Temp/EditClaims";
-        public const string ClaimExtension = ".claim";
+        /// <summary>Where edit claims are kept: <see cref="EditClaims.Folder"/>.</summary>
+        public const string ClaimsDirectory = EditClaims.Folder;
+        public const string ClaimExtension = EditClaims.Extension;
         /// <summary>A claim not written for this long is reported as stale (a setting: Preferences &gt; AI &gt; Coordination).</summary>
-        public static float ClaimLifetimeMinutes => CoordinationSettings.EditClaimLifetimeMinutes;
+        public static float ClaimLifetimeMinutes => EditClaims.LifetimeMinutes;
         /// <summary>The owner named for errors in files nobody claims.</summary>
         public const string Unclaimed = "unclaimed";
 
@@ -96,11 +97,50 @@ namespace AgentCoordination
         {
             Write(s_Errors);
             s_Errors.Clear();
+            // Some errors never reach assemblyCompilationFinished (the code generation run after the compiler, UAC0031
+            // say), so the compile can fail with nothing caught above. Unity's own flag is looked at once it's settled.
+            s_CheckFlagUntil = EditorApplication.timeSinceStartup + k_FlagCheckSeconds;
+            EditorApplication.update -= CheckFailedFlag;
+            EditorApplication.update += CheckFailedFlag;
+        }
+
+        const double k_FlagCheckSeconds = 30;
+        static double s_CheckFlagUntil;
+
+        static void CheckFailedFlag()
+        {
+            if (EditorApplication.isCompiling)
+                return;
+            if (EditorUtility.scriptCompilationFailed && StateFile.TryRead(StatePath, out string state) && state.Trim() == "ok")
+            {
+                EditorApplication.update -= CheckFailedFlag;
+                WriteUncaught();
+                return;
+            }
+            if (EditorApplication.timeSinceStartup > s_CheckFlagUntil)
+                EditorApplication.update -= CheckFailedFlag;
+        }
+
+        // The compile failed with no error caught: said so, pointing at the Console, rather than left reading ok.
+        static void WriteUncaught()
+        {
+            var report = new Report { HasFailed = true, FinishedLocal = DateTime.Now.ToString("HH:mm:ss") };
+            report.Owners.Add(Unclaimed);
+            report.Errors.Add(new Error
+            {
+                File = string.Empty,
+                Message = "The compile failed with errors that weren't reported per file (code generation, say): see the Console or Editor.log for 'error'.",
+                ClaimedBy = string.Empty
+            });
+            StateFile.TryWrite(ReportPath, JsonUtility.ToJson(report, true));
+            StateFile.TryWrite(StatePath, "failed: " + Unclaimed);
+            EventLog.Write("compile.failed", string.Empty, "errors not reported per file; see the Console");
+            Debug.LogWarning($"{k_Marker} Scripts don't compile, but the errors weren't reported per file: see the Console or Editor.log. Whoever changed scripts last, check yours.");
         }
 
         static void Write(List<CompilerMessage> errors)
         {
-            var claims = ReadClaims();
+            var claims = EditClaims.Read();
             var report = new Report { HasFailed = errors.Count > 0, FinishedLocal = DateTime.Now.ToString("HH:mm:ss") };
             var seen = new HashSet<string>();
             foreach (var message in errors)
@@ -111,11 +151,10 @@ namespace AgentCoordination
                 var error = new Error { File = file, Line = message.line, Message = message.message, ClaimedBy = string.Empty };
                 foreach (var claim in claims)
                 {
-                    if (!claim.Paths.Contains(file))
+                    if (!claim.Covers(file) || (!string.IsNullOrEmpty(error.ClaimedBy) && (claim.IsStale || !error.IsClaimStale)))
                         continue;
                     error.ClaimedBy = claim.Owner;
                     error.IsClaimStale = claim.IsStale;
-                    break;
                 }
                 report.Errors.Add(error);
                 string owner = string.IsNullOrEmpty(error.ClaimedBy) ? Unclaimed : error.ClaimedBy + (error.IsClaimStale ? " (stale claim)" : string.Empty);
@@ -126,67 +165,17 @@ namespace AgentCoordination
             // The report first: whoever sees the state change reads the report it goes with.
             StateFile.TryWrite(ReportPath, JsonUtility.ToJson(report, true));
             StateFile.TryWrite(StatePath, report.HasFailed ? "failed: " + string.Join(", ", report.Owners) : "ok");
+            EventLog.Write(report.HasFailed ? "compile.failed" : "compile.ok", string.Empty,
+                report.HasFailed ? $"{report.Errors.Count} errors, in files of {string.Join(", ", report.Owners)}" : string.Empty);
 
             if (report.HasFailed)
                 Debug.LogWarning($"{k_Marker} Scripts don't compile ({report.Errors.Count} errors; files belong to {string.Join(", ", report.Owners)}). " +
                                  $"Sessions that don't own these files: wait for '{StatePath}' to read 'ok', or message the owner; don't edit their files.");
         }
 
-        sealed class Claim
-        {
-            public string Owner;
-            public bool IsStale;
-            public HashSet<string> Paths;
-        }
-
         /// <summary>Who claimed <paramref name="path"/> (project-relative), the freshest claim first; null when nobody did.</summary>
-        public static string ClaimantOf(string path)
-        {
-            path = Normalize(path);
-            Claim found = null;
-            foreach (var claim in ReadClaims())
-                if (claim.Paths.Contains(path) && (found == null || (found.IsStale && !claim.IsStale)))
-                    found = claim;
-            return found?.Owner;
-        }
+        public static string ClaimantOf(string path) => EditClaims.ClaimantOf(path);
 
-        static List<Claim> ReadClaims()
-        {
-            var claims = new List<Claim>();
-            if (!Directory.Exists(ClaimsDirectory))
-                return claims;
-            foreach (var path in Directory.GetFiles(ClaimsDirectory, "*" + ClaimExtension))
-            {
-                try
-                {
-                    var claim = new Claim
-                    {
-                        Owner = Path.GetFileNameWithoutExtension(path),
-                        IsStale = (DateTime.UtcNow - File.GetLastWriteTimeUtc(path)).TotalMinutes > ClaimLifetimeMinutes,
-                        Paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-                    };
-                    foreach (var line in File.ReadAllLines(path))
-                        if (!string.IsNullOrWhiteSpace(line))
-                            claim.Paths.Add(Normalize(line));
-                    claims.Add(claim);
-                }
-                catch (IOException)
-                {
-                }
-            }
-            return claims;
-        }
-
-        // Project-relative with forward slashes, whatever the compiler or a shell wrote.
-        static string Normalize(string path)
-        {
-            if (string.IsNullOrEmpty(path))
-                return string.Empty;
-            path = path.Trim().Replace('\\', '/');
-            string root = Directory.GetCurrentDirectory().Replace('\\', '/').TrimEnd('/') + "/";
-            if (path.StartsWith(root, StringComparison.OrdinalIgnoreCase))
-                path = path.Substring(root.Length);
-            return path.TrimStart('.', '/');
-        }
+        static string Normalize(string path) => EditClaims.Normalize(path);
     }
 }

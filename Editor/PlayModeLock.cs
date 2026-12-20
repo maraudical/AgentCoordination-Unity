@@ -527,6 +527,7 @@ namespace AgentCoordination
 
         static void Save(State state)
         {
+            NoteChanges(state);
             StateFile.TryWrite(FilePath, JsonUtility.ToJson(state, true));
             StateFile.TryWriteIfChanged(TurnFilePath, state.IsHeld ? state.Holder.Owner : string.Empty);
             RefreshToolbar();

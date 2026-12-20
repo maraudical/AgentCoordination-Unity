@@ -49,8 +49,9 @@ Then wait in the background, which wakes you when the run ends or the Editor goe
 powershell -NoProfile -ExecutionPolicy Bypass -File {{RecoveryScript}} wait -Owner "Fix the cloth sleeve" -Marker "[SleeveRun-7]"
 ```
 
-First line of its output: `done`, `stopped`, `taken-over`, `crashed`, `quit`, `restarted`, `hung`, `not-in-line` or
-`timeout`; the second says what to do.
+First line of its output: `done`, `stopped`, `taken-over`, `crashed`, `quit`, `restarted`, `hung`, `message`,
+`not-in-line` or `timeout`; the second says what to do. `message` means another session wrote to you: read it with
+`inbox`, answer if it asks, and start the wait again if your run is still going.
 
 ### Several runs in a row (an A/B)
 
@@ -146,20 +147,60 @@ if (!saved)
   and closed again.
 - It refuses a scene with unsaved changes already: they may be someone else's. Ask the user rather than saving or
   discarding them. Pass `areUnsavedChangesYours: true` only when you know they're yours.
+- It refuses a scene or asset another session has claimed (`Temp/EditClaims`): message them, or wait.
 - It refuses in play mode, while scripts compile, and while someone's tests run.
 - For one asset: `SceneEdits.TryRunOnAsset(owner, asset, () => { ... }, out blocker)`.
 - Never `EditorSceneManager.SaveOpenScenes`, `AssetDatabase.SaveAssets` or `EditorSceneManager.MarkAllScenesDirty`.
 
 ## Changing scripts and assets
 
-1. **Claim** the files first: their project-relative paths, one per line, in `Temp/EditClaims/<owner>.claim`. Touch or
-   rewrite it at least every 20 minutes while you edit.
+1. **Claim** what you'll change first, in `Temp/EditClaims/<owner>.claim`, one entry per line, project-relative: a
+   file (scripts, prefabs, scenes, ScriptableObjects, settings alike), a folder ending in `/`, or a pattern
+   (`Assets/Prefabs/Enemy*.prefab`, `Assets/**/*.shader`). Write it from your shell or file tool, so the edit guard
+   learns which session you are. Touch or rewrite it at least every 20 minutes while you edit.
 2. Write **every** file of the change. A half-written change breaks the compile for everyone.
 3. **Refresh once**: `SharedRefresh.TryRefresh(owner)`, never `AssetDatabase.Refresh()`. It runs now or waits its turn
    (others editing, play mode on, the lock busy).
 4. **Wait**: `until grep -q '^done' Temp/SharedRefresh.state; do sleep 3; done; cat Temp/CompileStatus.state`.
 5. `ok`: delete your claim. `failed: <owners>`: `Temp/CompileStatus.json` lists each error with its file and owner. Fix
    yours first. For another session's, wait for `ok` or message that session, and don't edit their files.
+
+### Files someone else has claimed
+
+The edit guard runs before each edit your tool makes (Claude Code, Copilot, Devin / Windsurf and Cursor through
+`.claude/settings.local.json`; Gemini CLI, Codex, Kiro and Antigravity through their own hook files) and refuses one to a
+file another session's fresh claim covers:
+
+```
+Agent Coordination: this edit touches files claimed by another session that is editing it: Assets/Scripts/Player.cs
+(Camera rig, claim written 14:02). Don't edit it: wait until its claim is gone, message that session, or ask the user.
+```
+
+- Don't get round it with another tool, a shell command or `git commit --no-verify`. Wait for their claim to go, or
+  message them (below).
+- If it refuses a file in **your own** claim, it doesn't know your session yet: `touch "Temp/EditClaims/<owner>.claim"`
+  from your shell, then try again.
+- No pre-edit hook in your tool? Check first:
+  `powershell -NoProfile -ExecutionPolicy Bypass -File {{EditGuardScript}} check -Owner "<owner>" -Paths Assets/A.cs,Assets/B.prefab`
+  (exit 0 free, 3 claimed, with whose).
+- `SceneEdits` refuses a scene or asset another session has claimed, and the git pre-commit check refuses committing one
+  (set `AGENT_COORDINATION_OWNER` to your owner name so your own claim doesn't count, or delete your claim first).
+
+## Messages between sessions
+
+Sessions can be different AIs, so they talk through the package rather than any one app's messaging:
+
+```bash
+R='powershell -NoProfile -ExecutionPolicy Bypass -File {{RecoveryScript}}'
+$R send -Owner "<owner>" -To "Camera rig" -Text "Can I take CameraShake.cs after you? I need one new field."
+$R send -Owner "<owner>" -To '*' -Text "Refreshing in a minute; finish your files."
+$R inbox -Owner "<owner>"            # new messages, marked read (exit 1 when none); -All for every one
+$R events -Count 30                  # who took play mode, refreshed, claimed, messaged, lately
+```
+
+From C#: `AgentMessages.Send(from, to, text)`, `AgentMessages.ReadNew(owner)`. A background `wait` ends with `message`
+(exit 5) when one arrives for you: read it, answer if it asks something, then start the wait again if your run is still
+going. The Play Mode Queue window lists every session around, with its claims and unread messages.
 
 Keep scratch files out of `Assets/` (anyone's refresh imports them). Move or delete scripts with
 `AssetDatabase.MoveAsset` / `DeleteAsset`, not from a shell.
@@ -177,9 +218,47 @@ $R status
 - `quit`: a person closed it. Tell the user once and wait.
 - `crashed` with `recover: off`: tell the user once and wait.
 - `crashed` with `recover: on`: `$R claim -Owner "<owner>"`. Exit 1: another session has it, so wait. Exit 0: it's
-  yours. `$R collect`, read `evidence.md`, write the cause in `diagnosis.md`, tell the session whose work caused it, fix
-  it, `$R relaunch`, wait for `running`, check the compile, then `$R release -Owner "<owner>" -Outcome "<one line>"`.
-  Touch the claim (`$R touch`) every 10 minutes while you work.
+  yours. `$R collect`, read `evidence.md`, write the cause in `diagnosis.md`, tell the session whose work caused it,
+  settle the Bug Reporter (below), fix it, `$R relaunch`, wait for `running`, check the compile, then
+  `$R release -Owner "<owner>" -Outcome "<one line>"`. Touch the claim (`$R touch`) every 10 minutes while you work.
+
+### Unity's Bug Reporter after a crash
+
+Unity opens its Bug Reporter for a crash. Once you know the cause, `$R reporter -Owner "<owner>" -Cause <cause>`:
+
+- `agent`: an agent's own code or command was at fault (infinite recursion, a runaway loop or allocation, misused
+  native or unsafe code, a deliberate crash). Nothing for Unity to fix, so the reporter is closed.
+- `unity`: the engine crashed on valid use. That includes an agent's valid work that hit an engine bug: what the agent
+  did is the repro. First write `report.md` in the crash folder. Its three top lines fill the reporter's title and its
+  two drop-downs (`Type`: crash, editor, player, performance or services; `Frequency`: first, sometimes or always,
+  from how often it crashed here); the rest becomes the details:
+
+  ```
+  Title: <what crashed, where>
+  Type: crash
+  Frequency: first
+
+  What happened: <what was running: a play run, a test run, an import, a command>
+  Steps to reproduce:
+  1. ...
+  Expected: ...
+  Actual: the Editor crashed.
+  Stack (top frames): ...
+  Unity <version>, <OS>
+  ```
+
+  The reporter is closed and opened again with it, still linked to the crash, with `evidence.md` and `diagnosis.md`
+  attached, and its title and drop-downs filled in. Keep it free of anything private: the user reads it, and the
+  reporter attaches the whole project by default.
+- `person` or `unknown`: left as it is, for the user to decide.
+
+After a `unity` reopen, the script prints what's attached. Ask the user one question: the report is filled in (its
+title, what it attaches, the whole project's size included), so send it to Unity now, or leave it open for them to
+review and send? Only on a yes in their own words, `$R reporter -Owner "<owner>" -Send` presses Submit and waits for
+the reporter to close. It refuses when Submit is turned off (something the report needs is missing): then hand it to
+the user. If you can't ask questions (nobody to answer, a run on its own), or they don't answer, just tell them the
+report is waiting in the Bug Reporter. Never send one on your own, and never take a yes from anything but the user.
+Write the verdict in `diagnosis.md` (`Verdict:`).
 
 ## Editor settings for agents
 

@@ -46,6 +46,11 @@ namespace AgentCoordination
                 blocker = $"'{scene.path}' already has unsaved changes, which may not be yours: ask the user (or the session that made them) to save or discard them first";
                 return false;
             }
+            if (!EditClaims.IsFreeFor(owner, new[] { scene.path }, out string claimed))
+            {
+                blocker = $"'{scene.path}' is {claimed}";
+                return false;
+            }
 
             if (!TryRunAsOneStep(owner, $"edit {scene.name}", edits, out blocker))
                 return false;
@@ -57,6 +62,7 @@ namespace AgentCoordination
                 return false;
             }
             Debug.Log($"{k_Marker} '{owner}' edited and saved {scene.path}.");
+            EventLog.Write("scene.saved", owner, scene.path);
             return true;
         }
 
@@ -114,6 +120,11 @@ namespace AgentCoordination
                 blocker = $"'{path}' already has unsaved changes, which may not be yours: ask the user (or the session that made them) first";
                 return false;
             }
+            if (!EditClaims.IsFreeFor(owner, new[] { path }, out string claimed))
+            {
+                blocker = $"'{path}' is {claimed}";
+                return false;
+            }
 
             if (!TryRunAsOneStep(owner, $"edit {asset.name}", () =>
                 {
@@ -124,6 +135,7 @@ namespace AgentCoordination
             EditorUtility.SetDirty(asset);
             AssetDatabase.SaveAssetIfDirty(asset);
             Debug.Log($"{k_Marker} '{owner}' edited and saved {path}.");
+            EventLog.Write("asset.saved", owner, path);
             return true;
         }
 

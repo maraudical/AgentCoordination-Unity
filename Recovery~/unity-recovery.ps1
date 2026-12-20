@@ -14,12 +14,12 @@ way it was started.
   wait     -Owner <session> [-Turn] [-Marker <text>] [-TimeoutMinutes <n>]
                                         Wait in the background for your play-mode run, test run or turn, and wake up on
                                         whatever ends it. First line: done | turn | stopped | taken-over | lost |
-                                        lapsed | requeue | crashed | quit | restarted | hung | not-in-line | timeout;
+                                        lapsed | requeue | crashed | quit | restarted | hung | message | not-in-line | timeout;
                                         then what to do. Without -Turn it waits until you've let go of the lock (after
                                         your run's finished callback), or until -Marker appears in the Editor log; with
                                         -Turn, until it's your turn in line. Exit 0 done/turn, 1 timeout, 2 not-in-line
                                         or bad arguments, 3 a notice (stopped, taken-over, lost, lapsed or requeue: see
-                                        its second line), 4 the Editor is down, dying or unresponsive.
+                                        its second line), 4 the Editor is down, dying or unresponsive, 5 a message.
   stop     -Owner <session>             Ask the Editor to end your own play session, let go of your lock, or take you out
                                         of the line, whichever applies, without its C# (when RunCommand refuses calls, a
                                         compile waiting for play mode to end, say). Handled within a second while the
@@ -31,7 +31,27 @@ way it was started.
                                         (Preferences > AI > Coordination, 20 minutes by default) passes to the next claimant.
   collect  -Owner <session>             Gather the logs and the state at the crash into a new crash report folder.
   relaunch -Owner <session>             Start the Editor again (only while it's down and the claim is yours).
+  reporter -Owner <session> -Cause <agent|person|unity|unknown> [-Folder <crash folder>]
+                                        Deal with the Bug Reporter Unity opened for this project's crash, by what caused
+                                        it (the claim's holder only). agent: an agent's own mistake, nothing for Unity
+                                        to fix: it's closed. unity: the engine crashed on valid use: it's opened again
+                                        from the crash folder's report.md (its Title, Type and Frequency lines fill the
+                                        title and the two drop-downs, the rest the details), with evidence.md and
+                                        diagnosis.md attached, still linked to the crash. person or unknown: it's left
+                                        as it is. Nothing is sent: the agent asks the user whether to send it.
+  reporter -Owner <session> -Send       Press Submit on the report reopened above. Only after the user said yes to
+                                        sending it, in their own words.
   release  -Owner <session> -Outcome <one line>   Finish the recovery.
+  send     -Owner <session> -To <session or *> -Text <message>
+                                        Send a message to another session sharing this Editor (whatever AI it is), or
+                                        to every session with -To '*'. Its wait wakes with 'message'.
+  inbox    -Owner <session> [-All]      Print the messages you haven't read (and mark them read); -All prints every
+                                        message you were sent. Exit 0 with messages, 1 without.
+  events   [-Count <n>]                 Print the last n entries of the event journal (Logs/AgentCoordination/
+                                        Events.jsonl): who took or let go of play mode, refreshes, claims, messages.
+
+wait also wakes with 'message' (exit 5) when a message for you arrives; read it with inbox, then wait again if your run
+is still going.
 
 From bash:
   R='powershell -NoProfile -ExecutionPolicy Bypass -File Packages/com.maraudical.agent-coordination/Recovery~/unity-recovery.ps1'
@@ -40,13 +60,20 @@ From bash:
 #>
 param(
     [Parameter(Position = 0, Mandatory = $true)]
-    [ValidateSet('status', 'claim', 'touch', 'collect', 'relaunch', 'release', 'wait', 'stop')]
+    [ValidateSet('status', 'claim', 'touch', 'collect', 'relaunch', 'release', 'wait', 'stop', 'reporter', 'send', 'inbox', 'events')]
     [string]$Command,
     [string]$Owner,
     [string]$Outcome = '',
     [switch]$Turn,
     [string]$Marker = '',
     [double]$TimeoutMinutes = 60,
+    [string]$Cause = '',
+    [string]$Folder = '',
+    [switch]$Send,
+    [string]$To = '',
+    [string]$Text = '',
+    [switch]$All,
+    [int]$Count = 40,
     [string]$Project = (Get-Location).Path
 )
 
@@ -67,6 +94,8 @@ $NoticeDir = Join-Path $Project 'Temp/PlayModeLock.Notices'
 $RefreshStateFile = Join-Path $Project 'Temp/SharedRefresh.state'
 $CompileStateFile = Join-Path $Project 'Temp/CompileStatus.state'
 $ScriptAssembliesDir = Join-Path $Project 'Library/ScriptAssemblies'
+$EventsFile = Join-Path $Root 'Events.jsonl'
+$MessagesDir = Join-Path $Root 'Messages'
 
 # Tried a few times: a file held for a moment by its writer reads again a few milliseconds later.
 function Read-Json([string]$Path) {
@@ -193,6 +222,34 @@ function Require-Owner {
 function Add-Attempt([string]$Line) {
     New-Item -ItemType Directory -Force -Path $RecoveryDir | Out-Null
     [IO.File]::AppendAllText($AttemptsFile, "$((Get-Date).ToString('yyyy-MM-dd HH:mm:ss')) $Line`n")
+    Add-Event 'recovery' $Owner $Line
+}
+
+# One line in the event journal the Editor keeps (EventLog.cs), in the same shape. Never fails the command.
+function Add-Event([string]$Kind, [string]$Who, [string]$Detail) {
+    try {
+        New-Item -ItemType Directory -Force -Path $Root | Out-Null
+        $entry = [ordered]@{ Time = (Get-UtcNow).ToString('o'); Kind = $Kind; Owner = [string]$Who; Detail = [string]$Detail }
+        $line = ($entry | ConvertTo-Json -Compress) + "`n"
+        $stream = [IO.File]::Open($EventsFile, [IO.FileMode]::Append, [IO.FileAccess]::Write, [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
+        try { $bytes = [Text.Encoding]::UTF8.GetBytes($line); $stream.Write($bytes, 0, $bytes.Length) } finally { $stream.Dispose() }
+    } catch { }
+}
+
+# The last $Lines entries of the event journal, as text lines "HH:mm:ss kind owner: detail".
+function Get-EventTail([int]$Lines) {
+    $result = @()
+    if (-not (Test-Path -LiteralPath $EventsFile)) { return $result }
+    foreach ($line in (Get-FileTail $EventsFile 256KB) -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last $Lines) {
+        try {
+            $entry = $line | ConvertFrom-Json
+            $time = (ConvertFrom-Utc $entry.Time).ToLocalTime().ToString('HH:mm:ss')
+            $who = if ($entry.Owner) { " $($entry.Owner)" } else { '' }
+            $detail = if ($entry.Detail) { ": $($entry.Detail)" } else { '' }
+            $result += "$time $($entry.Kind)$who$detail"
+        } catch { }
+    }
+    return $result
 }
 
 # Attempts since the last recovery that ended (a release), for telling a crash loop.
@@ -354,6 +411,13 @@ function Invoke-Collect {
     $md.Add("- Editor process: $($launch.ProcessId), started $($launch.ProcessStartUtc) (UTC); state now: $(Get-EditorState)")
     $md.Add("- Recovery attempts since the last recovery: $(Get-AttemptCount)")
     $md.Add("- Unity crash folder: $(if ($unityCrash) { $unityCrash } else { 'none found' })")
+    $reporters = @(Get-BugReporters)
+    if ($reporters.Count -gt 0) {
+        [IO.File]::WriteAllLines((Join-Path $folder 'reporter.txt'), @($reporters | ForEach-Object { $_.CommandLine }))
+        $md.Add("- Bug Reporter: open for this project (process $(($reporters | ForEach-Object { $_.ProcessId }) -join ', ')); its command line is in reporter.txt. Deal with it with ``reporter -Cause`` once you know the cause.")
+    } else {
+        $md.Add('- Bug Reporter: none open for this project.')
+    }
     $md.Add('- Logs here: Editor.log (the Editor that crashed, or the latest start), Editor-prev.log (the one before); state/ holds the coordination files as they were.')
     $md.Add('')
     $md.Add('## Play mode at the crash')
@@ -362,6 +426,11 @@ function Invoke-Collect {
     } else {
         $md.Add('- Nobody held the play-mode lock.')
     }
+    $md.Add('')
+    $md.Add('## Last events before the crash (Logs/AgentCoordination/Events.jsonl)')
+    $events = @(Get-EventTail 40)
+    if ($events.Count -gt 0) { $events | ForEach-Object { $md.Add("- $_") } } else { $md.Add('- None recorded.') }
+    Copy-IfThere $EventsFile (Join-Path $state 'Events.jsonl') | Out-Null
     $md.Add('')
     $md.Add('## Edit claims')
     if ($claims.Count -gt 0) { $claims | ForEach-Object { $md.Add($_) } } else { $md.Add('- None.') }
@@ -381,6 +450,7 @@ function Invoke-Collect {
             '# Diagnosis', '',
             'Cause: (what crashed, from the stack and the last log lines)', '',
             'Whose work: (a session, a person, or unknown; how you can tell)', '',
+            'Verdict: (agent | person | unity | unknown; see the reporter command)', '',
             'Told: (the session you handed this to, and when)', '',
             'Fix: (what you changed, file by file, so it can be undone)', '',
             'Outcome: (stays up / crashed again)'))
@@ -427,6 +497,233 @@ function Invoke-Relaunch {
     Write-Json $LaunchedFile @{ ProcessId = $process.Id; ProcessStartUtc = $process.StartTime.ToUniversalTime().ToString('o'); By = $Owner }
     Add-Attempt "relaunched by $Owner (process $($process.Id))"
     Write-Output "relaunched: process $($process.Id). Status reads starting until the scripts load, then running; crashed if it goes down again."
+}
+
+# The Bug Reporters Unity opened for this project's crashes (it passes the project as --unity_project).
+function Get-BugReporters {
+    $wanted = $Project.TrimEnd('\', '/').Replace('/', '\')
+    try { $all = @(Get-CimInstance Win32_Process -Filter "Name = 'UnityBugReporter.exe'" -ErrorAction Stop) } catch { return @() }
+    return @($all | Where-Object {
+        if (-not $_.CommandLine) { return $false }
+        $parts = @(Split-CommandLine $_.CommandLine)
+        $at = [Array]::IndexOf($parts, '--unity_project')
+        return $at -ge 0 -and $at + 1 -lt $parts.Count -and
+            [string]::Equals($parts[$at + 1].TrimEnd('\', '/').Replace('/', '\'), $wanted, [StringComparison]::OrdinalIgnoreCase)
+    })
+}
+
+# A command line split the way Windows programs split it.
+function Split-CommandLine([string]$Line) {
+    if (-not ('AgentCoordination.CommandLine' -as [type])) {
+        Add-Type -Namespace AgentCoordination -Name CommandLine -MemberDefinition @'
+[DllImport("shell32.dll", SetLastError = true)]
+static extern IntPtr CommandLineToArgvW([MarshalAs(UnmanagedType.LPWStr)] string line, out int count);
+[DllImport("kernel32.dll")]
+static extern IntPtr LocalFree(IntPtr memory);
+public static string[] Split(string line)
+{
+    int count;
+    IntPtr argv = CommandLineToArgvW(line, out count);
+    var args = new string[count];
+    for (int i = 0; i < count; i++)
+        args[i] = Marshal.PtrToStringUni(Marshal.ReadIntPtr(argv, i * IntPtr.Size));
+    LocalFree(argv);
+    return args;
+}
+'@
+    }
+    return [AgentCoordination.CommandLine]::Split($Line)
+}
+
+# report.md: Title, Type and Frequency lines at the top, then the details. Without a Title line, the first line is the title.
+function Read-Report([string]$Path) {
+    $lines = @(Get-Content -LiteralPath $Path)
+    $fields = @{ Title = ''; Type = 'crash'; Frequency = 'first' }
+    $at = 0
+    while ($at -lt $lines.Count -and $lines[$at] -match '^\s*(Title|Type|Frequency)\s*:\s*(.*)$') {
+        $fields[$Matches[1]] = $Matches[2].Trim()
+        $at++
+    }
+    $details = (($lines | Select-Object -Skip $at) -join "`n").Trim()
+    if (-not $fields.Title) { $fields.Title = (($details -split "`n") | Where-Object { $_.Trim() } | Select-Object -First 1).Trim('# ') }
+    if ($details.Length -gt 8000) { $details = $details.Substring(0, 8000) + "`n(cut short; the rest is in the attached files)" }
+    $fields.Details = $details
+    return $fields
+}
+
+# Fills the reporter's title and its two drop-downs through UI Automation (no mouse or keyboard), once its window is up.
+# They have no command-line options. Returns a sentence saying what was filled.
+function Set-ReporterFields([int]$ProcessId, $Fields) {
+    $types = @{ crash = 'Crash'; editor = 'A problem with the Editor'; player = 'A problem with the Player'; performance = 'Performance'; services = 'Services' }
+    $frequencies = @{ first = 'This is the first time'; 'first time' = 'This is the first time'; sometimes = 'Sometimes but not always'; always = 'Always' }
+    $type = $types[$Fields.Type.ToLowerInvariant()]
+    $frequency = $frequencies[$Fields.Frequency.ToLowerInvariant()]
+    try {
+        Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes -ErrorAction Stop
+        $A = [System.Windows.Automation.AutomationElement]
+        $byProcess = New-Object System.Windows.Automation.PropertyCondition($A::ProcessIdProperty, $ProcessId)
+        $window = $null
+        for ($i = 0; $i -lt 120 -and -not $window; $i++) {
+            Start-Sleep -Milliseconds 500
+            $candidate = $A::RootElement.FindFirst('Children', $byProcess)
+            if ($candidate -and $candidate.FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition($A::AutomationIdProperty, 'BugFrequencyComboBox')))) { $window = $candidate }
+        }
+        if (-not $window) { return 'Its window didn''t come up within a minute, so the title and drop-downs are empty: the user fills them in.' }
+        $find = { param($id) $window.FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition($A::AutomationIdProperty, $id))) }
+        $missed = @()
+        if ($Fields.Title) { (& $find 'TitleTextBox').GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Fields.Title) } else { $missed += 'title' }
+        foreach ($pick in @(@('BugTypeComboBox', $type, 'problem type'), @('BugFrequencyComboBox', $frequency, 'how often'))) {
+            if (-not $pick[1]) { $missed += $pick[2]; continue }
+            # The options only exist while the drop-down is open (in its own pop-up).
+            $combo = & $find $pick[0]
+            $expand = $combo.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+            $expand.Expand()
+            Start-Sleep -Milliseconds 500
+            $option = $A::RootElement.FindFirst('Descendants', (New-Object System.Windows.Automation.AndCondition($byProcess, (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, $pick[1])))))
+            if ($option) { $option.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() } else { $missed += $pick[2] }
+            Start-Sleep -Milliseconds 200
+            try { $expand.Collapse() } catch { }
+        }
+        if ($missed.Count -eq 0) { return "Filled in its title ('$($Fields.Title)'), '$type' and '$frequency'." }
+        return "Filled in what it could; the user picks the rest: $($missed -join ', ')."
+    } catch {
+        return "Couldn't fill in the title and drop-downs ($($_.Exception.Message)): the user fills them in."
+    }
+}
+
+# The reporter's attachments, as "name (size)", from its window.
+function Get-ReporterAttachments([int]$ProcessId) {
+    try {
+        Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes -ErrorAction Stop
+        $A = [System.Windows.Automation.AutomationElement]
+        $window = $A::RootElement.FindFirst('Children', (New-Object System.Windows.Automation.PropertyCondition($A::ProcessIdProperty, $ProcessId)))
+        $grid = $window.FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition($A::AutomationIdProperty, 'AttachmentsTable')))
+        $isText = New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
+        $isRow = New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::DataItem)
+        # One row per file: its path, then its size, which the reporter works out a moment later for a folder (the project).
+        for ($attempt = 0; $attempt -lt 30; $attempt++) {
+            $rows = foreach ($row in $grid.FindAll('Children', $isRow)) { , @($row.FindAll('Descendants', $isText) | ForEach-Object { $_.Current.Name }) }
+            if (-not ($rows | Where-Object { $_.Count -lt 2 })) { break }
+            Start-Sleep -Seconds 1
+        }
+        $items = foreach ($cells in $rows) {
+            if ($cells.Count -eq 0) { continue }
+            $name = if ($cells[0].TrimEnd('\') -ieq $Project.TrimEnd('\')) { 'the whole project' } else { Split-Path -Leaf $cells[0] }
+            $size = if ($cells.Count -gt 1) { $cells[1] } else { 'size not worked out yet' }
+            "$name ($size)"
+        }
+        return ($items -join ', ')
+    } catch {
+        return '(its attachments couldn''t be read)'
+    }
+}
+
+# Presses Submit on the report reopened with report.md, after the user said yes to sending it.
+function Invoke-ReporterSend {
+    Require-Owner
+    $ours = @(Get-BugReporters | Where-Object { [Array]::IndexOf(@(Split-CommandLine $_.CommandLine), '--description') -ge 0 })
+    if ($ours.Count -eq 0) {
+        Write-Output 'Refused: no Bug Reporter reopened with report.md is open for this project (closed, or already sent).'
+        exit 1
+    }
+    $reporterId = [int]$ours[0].ProcessId
+    try {
+        Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes -ErrorAction Stop
+        $A = [System.Windows.Automation.AutomationElement]
+        $window = $A::RootElement.FindFirst('Children', (New-Object System.Windows.Automation.PropertyCondition($A::ProcessIdProperty, $reporterId)))
+        $submit = $window.FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition($A::AutomationIdProperty, 'SubmitButton')))
+        if (-not $submit) { Write-Output 'Refused: the reporter''s Submit button wasn''t found; tell the user to send it themselves.'; exit 1 }
+        if (-not $submit.Current.IsEnabled) {
+            Write-Output 'Refused: Submit is turned off, so the report is missing something it needs (a title, a choice, an email).'
+            Write-Output 'Tell the user to finish it and send it themselves.'
+            exit 1
+        }
+        $submit.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    } catch {
+        Write-Output "Refused: Submit couldn't be pressed ($($_.Exception.Message)); tell the user to send it themselves."
+        exit 1
+    }
+    Add-Attempt "${Owner}: pressed Submit on the Bug Reporter ($reporterId) after the user said yes"
+    # It uploads, then shows its result or closes; the project can make the upload long.
+    $process = Get-Process -Id $reporterId -ErrorAction SilentlyContinue
+    if ($process -and -not $process.WaitForExit(180000)) {
+        Write-Output 'submitted'
+        Write-Output 'Pressed Submit. The reporter is still open after 3 minutes: it may still be uploading, or be showing its result or an error. Tell the user to look at it.'
+        exit 0
+    }
+    Write-Output 'submitted'
+    Write-Output 'Pressed Submit, and the reporter closed, which it does once a report is sent. Tell the user it went to Unity (Unity emails a confirmation).'
+}
+
+function Invoke-Reporter {
+    if ($Send) { Invoke-ReporterSend; return }
+    Require-Claim
+    if (@('agent', 'person', 'unity', 'unknown') -notcontains $Cause) {
+        Write-Output 'Give -Cause agent (an agent''s own mistake), unity (the engine crashed on valid use), person or unknown.'
+        exit 2
+    }
+    $crash = if ($Folder) { $Folder } else {
+        Get-ChildItem -LiteralPath $CrashesDir -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1 -ExpandProperty FullName
+    }
+    $reporters = @(Get-BugReporters)
+    if ($reporters.Count -eq 0) {
+        Write-Output 'none'
+        Write-Output 'No Bug Reporter is open for this project (it was closed, or Unity didn''t open one).'
+        exit 0
+    }
+    $ids = ($reporters | ForEach-Object { $_.ProcessId }) -join ', '
+    switch ($Cause) {
+        'agent' {
+            foreach ($r in $reporters) { Stop-Process -Id $r.ProcessId -Force -ErrorAction SilentlyContinue }
+            Add-Attempt "${Owner}: closed the Bug Reporter ($ids): an agent's own mistake"
+            Write-Output 'closed'
+            Write-Output "Closed the Bug Reporter (process $ids): the crash was an agent's own mistake, so there's nothing to report to Unity."
+        }
+        'unity' {
+            $report = if ($crash) { Join-Path $crash 'report.md' } else { $null }
+            if (-not $report -or -not (Test-Path -LiteralPath $report)) {
+                Write-Output 'Refused: write report.md in the crash folder first. It starts with three lines, then a blank line and the details:'
+                Write-Output '  Title: <what crashed, where>'
+                Write-Output '  Type: crash | editor | player | performance | services'
+                Write-Output '  Frequency: first | sometimes | always'
+                Write-Output '  The details: what happened; steps to reproduce (what was running: the play run, the command, the scripts'
+                Write-Output '  changed); expected and actual; the top of the stack; the Unity version. Nothing private: a person reads it first.'
+                exit 1
+            }
+            $fields = Read-Report $report
+            $description = $fields.Details
+            if ($description.Length -gt 8000) { $description = $description.Substring(0, 8000) + "`n(cut short; the rest is in the attached files)" }
+            $reporter = $reporters[0]
+            $parts = @(Split-CommandLine $reporter.CommandLine)
+            $exe = $parts[0]
+            # Unity's own arguments stay (the crash report id keeps it linked to the dump), with a description and our files added.
+            $arguments = New-Object System.Collections.Generic.List[string]
+            for ($i = 1; $i -lt $parts.Count; $i++) {
+                if ($parts[$i] -eq '--description') { $i++; continue }
+                $arguments.Add($parts[$i])
+            }
+            foreach ($file in 'evidence.md', 'diagnosis.md') {
+                $path = Join-Path $crash $file
+                if (Test-Path -LiteralPath $path) { $arguments.Add('--attach'); $arguments.Add($path) }
+            }
+            $arguments.Add('--description'); $arguments.Add($description)
+            foreach ($r in $reporters) { Stop-Process -Id $r.ProcessId -Force -ErrorAction SilentlyContinue }
+            $process = Start-Process -FilePath $exe -ArgumentList (Join-Arguments $arguments) -PassThru
+            $filled = Set-ReporterFields $process.Id $fields
+            $attached = Get-ReporterAttachments $process.Id
+            Add-Attempt "${Owner}: reopened the Bug Reporter (was $ids, now $($process.Id)) with report.md: a Unity bug"
+            Write-Output 'reopened'
+            Write-Output "Reopened the Bug Reporter (process $($process.Id)) with report.md's details and the crash folder's files attached. $filled"
+            Write-Output "Attached: $attached"
+            Write-Output "Now ask the user one question: Unity's Bug Reporter is filled in for this crash ('$($fields.Title)', attaching $attached). Send it to Unity now, or leave it open for them to review and send?"
+            Write-Output "Only if they say yes in their own words: $(Split-Path -Leaf $PSCommandPath) reporter -Owner `"$Owner`" -Send. Otherwise, or if you can't ask questions or nobody answers, tell the user it's waiting for them in the Bug Reporter. Never send it on your own."
+        }
+        default {
+            Add-Attempt "${Owner}: left the Bug Reporter ($ids) open: cause $Cause"
+            Write-Output 'left'
+            Write-Output "Left the Bug Reporter (process $ids) open: the cause is $Cause, so the person decides."
+        }
+    }
 }
 
 function Invoke-Release {
@@ -481,6 +778,7 @@ function Invoke-Wait {
     $noticeTime = if (Test-Path -LiteralPath $noticeFile) { (Get-Item -LiteralPath $noticeFile).LastWriteTimeUtc } else { $null }
     $logOffset = if ($launch.LogPath -and (Test-Path -LiteralPath $launch.LogPath)) { (Get-Item -LiteralPath $launch.LogPath).Length } else { 0 }
     $began = Get-UtcNow
+    $unreadAtStart = (Get-Unread).Messages.Count
     $hasBeenInLine = $false
     # Out of line on two checks running, so one unreadable read of the lock's file isn't taken for the end of the run.
     $missedChecks = 0
@@ -510,6 +808,12 @@ function Invoke-Wait {
                 $message = if ($lines.Count -gt 1) { ($lines[1..($lines.Count - 1)] -join ' ').Trim() } else { '' }
                 Exit-Wait $kind $message 3
             }
+        }
+        # A message from another session (or the person): read it, then wait again if your run is still going.
+        $unreadNow = (Get-Unread).Messages
+        if ($unreadNow.Count -gt $unreadAtStart) {
+            $newest = $unreadNow[$unreadNow.Count - 1]
+            Exit-Wait 'message' "New message from $($newest.From): read it with inbox -Owner `"$Owner`", answer if it asks, then start this wait again if your run is still going." 5
         }
         $place = Get-LockPlace
         if ($Turn) {
@@ -569,6 +873,95 @@ function Invoke-Stop {
     exit 1
 }
 
+# An owner name made safe for a file name, the way AgentMessages.cs does it.
+function Get-InboxName([string]$Name) {
+    if ($Name -eq '*') { return 'everyone' }
+    foreach ($c in [IO.Path]::GetInvalidFileNameChars()) { $Name = $Name.Replace([string]$c, '-') }
+    if ($Name -ieq 'everyone') { $Name += '-' }
+    return $Name
+}
+
+# The messages in one inbox file, oldest first; an unreadable line still counts, so read positions stay in step.
+function Read-Inbox([string]$Name) {
+    $path = Join-Path $MessagesDir "$(Get-InboxName $Name).jsonl"
+    $messages = @()
+    if (-not (Test-Path -LiteralPath $path)) { return ,$messages }
+    $text = ''
+    try {
+        $stream = [IO.File]::Open($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
+        try { $reader = New-Object IO.StreamReader($stream, [Text.Encoding]::UTF8); $text = $reader.ReadToEnd() } finally { $stream.Dispose() }
+    } catch { return ,$messages }
+    foreach ($line in $text -split "`n") {
+        if (-not $line.Trim()) { continue }
+        try { $messages += ($line | ConvertFrom-Json) } catch { $messages += [pscustomobject]@{ Time = ''; From = '?'; To = ''; Text = '(unreadable message)' } }
+    }
+    return ,$messages
+}
+
+function Get-ReadPosition {
+    $position = @{ inbox = 0; everyone = 0 }
+    $path = Join-Path $MessagesDir "$(Get-InboxName $Owner).read"
+    foreach ($line in (Read-Text $path) -split "`r?`n") {
+        if ($line -match '^(inbox|everyone)=(\d+)$') { $position[$Matches[1]] = [int]$Matches[2] }
+    }
+    return $position
+}
+
+# Messages for $Owner not read yet, oldest first: its own inbox and everyone's (its own broadcasts left out).
+function Get-Unread {
+    $own = Read-Inbox $Owner
+    $everyone = Read-Inbox '*'
+    $position = Get-ReadPosition
+    $unread = @()
+    for ($i = [Math]::Min($position.inbox, $own.Count); $i -lt $own.Count; $i++) { $unread += $own[$i] }
+    for ($i = [Math]::Min($position.everyone, $everyone.Count); $i -lt $everyone.Count; $i++) {
+        if ($everyone[$i].From -ne $Owner) { $unread += $everyone[$i] }
+    }
+    return [pscustomobject]@{ Messages = @($unread | Sort-Object Time); OwnCount = $own.Count; EveryoneCount = $everyone.Count }
+}
+
+function Format-Message($Message) {
+    $time = try { (ConvertFrom-Utc $Message.Time).ToLocalTime().ToString('HH:mm') } catch { '--:--' }
+    $to = if ($Message.To -eq '*') { ' (to everyone)' } else { '' }
+    return "[$time] $($Message.From)${to}: $($Message.Text)"
+}
+
+function Invoke-Send {
+    Require-Owner
+    if (-not $To -or -not $Text) { Write-Output "Give -To <session, or '*' for everyone> and -Text <message>."; exit 2 }
+    New-Item -ItemType Directory -Force -Path $MessagesDir | Out-Null
+    $message = [ordered]@{ Time = (Get-UtcNow).ToString('o'); From = $Owner; To = $To; Text = $Text.Trim() }
+    $line = ($message | ConvertTo-Json -Compress) + "`n"
+    $path = Join-Path $MessagesDir "$(Get-InboxName $To).jsonl"
+    $stream = [IO.File]::Open($path, [IO.FileMode]::Append, [IO.FileAccess]::Write, [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
+    try { $bytes = [Text.Encoding]::UTF8.GetBytes($line); $stream.Write($bytes, 0, $bytes.Length) } finally { $stream.Dispose() }
+    $short = if ($Text.Length -gt 80) { $Text.Substring(0, 77) + '...' } else { $Text }
+    Add-Event 'message.sent' $Owner "to $(if ($To -eq '*') { 'everyone' } else { $To }): $short"
+    Write-Output "sent to $(if ($To -eq '*') { 'everyone' } else { "'$To'" })."
+}
+
+function Invoke-Inbox {
+    Require-Owner
+    if ($All) {
+        $everyone = @(Read-Inbox '*' | Where-Object { $_.From -ne $Owner })
+        $messages = @(@(Read-Inbox $Owner) + $everyone | Sort-Object Time)
+        if ($messages.Count -eq 0) { Write-Output 'No messages.'; exit 1 }
+        $messages | ForEach-Object { Write-Output (Format-Message $_) }
+        return
+    }
+    $unread = Get-Unread
+    New-Item -ItemType Directory -Force -Path $MessagesDir | Out-Null
+    [IO.File]::WriteAllText((Join-Path $MessagesDir "$(Get-InboxName $Owner).read"), "inbox=$($unread.OwnCount)`neveryone=$($unread.EveryoneCount)`n")
+    if ($unread.Messages.Count -eq 0) { Write-Output 'No new messages.'; exit 1 }
+    $unread.Messages | ForEach-Object { Write-Output (Format-Message $_) }
+}
+
+function Invoke-Events {
+    $lines = @(Get-EventTail $Count)
+    if ($lines.Count -eq 0) { Write-Output 'No events recorded yet.'; return }
+    $lines | ForEach-Object { Write-Output $_ }
+}
+
 switch ($Command) {
     'status' { Show-Status }
     'claim' { Invoke-Claim }
@@ -578,4 +971,8 @@ switch ($Command) {
     'release' { Invoke-Release }
     'wait' { Invoke-Wait }
     'stop' { Invoke-Stop }
+    'reporter' { Invoke-Reporter }
+    'send' { Invoke-Send }
+    'inbox' { Invoke-Inbox }
+    'events' { Invoke-Events }
 }

@@ -66,7 +66,7 @@ namespace AgentCoordination
             if (now >= s_NextPendingCheck)
             {
                 s_NextPendingCheck = now + k_PendingCheckSeconds;
-                var changed = ChangedScripts(ImportClock.LastImportUtc);
+                var changed = ChangedScripts(ImportClock.LastImportUtc, ".");
                 s_HasPendingScripts = changed.Count > 0;
                 s_PendingScripts = Describe(changed);
             }
@@ -83,20 +83,23 @@ namespace AgentCoordination
             || path.EndsWith(".asmdef", StringComparison.OrdinalIgnoreCase)
             || path.EndsWith(".asmref", StringComparison.OrdinalIgnoreCase);
 
-        // Scripts written after the given time, project-relative, in Assets and the embedded packages. Folders Unity
-        // ignores (ending in '~', starting with '.') are skipped.
-        static List<string> ChangedScripts(DateTime sinceUtc)
+        // Scripts written after the given time, relative to the project, in Assets and the embedded packages. Folders
+        // Unity ignores (ending in '~', starting with '.') are skipped.
+        internal static List<string> ChangedScripts(DateTime sinceUtc, string project)
         {
             var changed = new List<string>();
             var folders = new Stack<DirectoryInfo>();
-            folders.Push(new DirectoryInfo("Assets"));
-            if (Directory.Exists("Packages"))
+            string assets = Path.Combine(project, "Assets");
+            if (Directory.Exists(assets))
+                folders.Push(new DirectoryInfo(assets));
+            string packages = Path.Combine(project, "Packages");
+            if (Directory.Exists(packages))
             {
-                foreach (var package in new DirectoryInfo("Packages").EnumerateDirectories())
+                foreach (var package in new DirectoryInfo(packages).EnumerateDirectories())
                     if (File.Exists(Path.Combine(package.FullName, "package.json")))
                         folders.Push(package);
             }
-            string root = Path.GetFullPath(".").TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
+            string root = Path.GetFullPath(project).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
             while (folders.Count > 0)
             {
                 var folder = folders.Pop();
