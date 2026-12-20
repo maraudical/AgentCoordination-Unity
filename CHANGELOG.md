@@ -1,5 +1,8 @@
 # Change Log:
 
+## 1.0.1
+- Fix: The Play Mode Queue window outlines an agent's play-mode test run in blue, like any other agent play session
+
 ## 1.0.0
 - Feature: Play-mode lock with a first-come queue shared by agents and people, with runs that start and end by themselves
 - Feature: Play Mode Queue window, with drag to reorder the line

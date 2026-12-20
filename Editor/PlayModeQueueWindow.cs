@@ -236,7 +236,8 @@ namespace AgentCoordination
                     Title(agent, holder.Owner), holder.Purpose, k_BlockCalledClass);
             }
 
-            bool isPlaying = !holder.IsTestRun && EditorApplication.isPlaying;
+            // Blue whenever play mode is on under this holder, a play-mode test run's included; edit-mode tests stay grey.
+            bool isPlaying = EditorApplication.isPlaying;
             string doing = holder.IsTestRun ? "Running tests" : isPlaying ? "Playing" : "Holding";
             return new Block(new Stat(doing, held), new Stat("Ends in", left), PlayModeLock.IconOf(agent), Title(agent, holder.Owner),
                 holder.Purpose, isPlaying ? k_BlockAgentPlayingClass : null);
