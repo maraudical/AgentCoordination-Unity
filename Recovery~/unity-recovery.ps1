@@ -11,7 +11,7 @@ way it was started.
   status                                First line: running | starting | crashed | quit | unknown. Then details.
                                         crashed includes an Editor that has logged its crash but is still writing the
                                         crash dump before it exits.
-  wait     -Owner <session> [-Turn] [-Marker <text>] [-TimeoutMinutes <n>]
+  wait     -Owner <session> [-Purpose <text>] [-Turn] [-Marker <text>] [-TimeoutMinutes <n>]
                                         Wait in the background for your play-mode run, test run or turn, and wake up on
                                         whatever ends it. First line: done | turn | stopped | taken-over | lost |
                                         lapsed | requeue | crashed | quit | restarted | hung | message | not-in-line | timeout;
@@ -30,7 +30,11 @@ way it was started.
   touch    -Owner <session>             Keep your claim fresh: one untouched for the crash recovery claim lifetime
                                         (Preferences > AI > Coordination, 20 minutes by default) passes to the next claimant.
   collect  -Owner <session>             Gather the logs and the state at the crash into a new crash report folder.
-  relaunch -Owner <session>             Start the Editor again (only while it's down and the claim is yours).
+  relaunch -Owner <session>             Start the Editor again (only while it's down and the claim is yours), without the
+                                        two prompts that would leave it waiting for a person: the scene backups Unity made
+                                        go into the crash folder first (scene-backup), and scripts that don't compile are
+                                        ignored rather than opening Safe Mode, where the packages agents work through
+                                        aren't loaded. A prompt that comes up all the same is answered the same way.
   reporter -Owner <session> -Cause <agent|person|unity|unknown> [-Folder <crash folder>]
                                         Deal with the Bug Reporter Unity opened for this project's crash, by what caused
                                         it (the claim's holder only). agent: an agent's own mistake, nothing for Unity
@@ -60,18 +64,20 @@ From bash:
 #>
 param(
     [Parameter(Position = 0, Mandatory = $true)]
-    [ValidateSet('status', 'claim', 'touch', 'collect', 'relaunch', 'release', 'wait', 'stop', 'reporter', 'send', 'inbox', 'events')]
+    [ValidateSet('status', 'claim', 'touch', 'collect', 'relaunch', 'release', 'wait', 'stop', 'reporter', 'send', 'inbox', 'events', 'answer-prompts')]
     [string]$Command,
     [string]$Owner,
     [string]$Outcome = '',
     [switch]$Turn,
     [string]$Marker = '',
+    [string]$Purpose = '',
     [double]$TimeoutMinutes = 60,
     [string]$Cause = '',
     [string]$Folder = '',
     [switch]$Send,
     [string]$To = '',
     [string]$Text = '',
+    [int]$ProcessId = 0,
     [switch]$All,
     [int]$Count = 40,
     [string]$Project = (Get-Location).Path
@@ -291,6 +297,12 @@ function Show-Status {
         Write-Output "claim: $($claim.Owner) (since $($claim.ClaimedUtc), touched $($claim.TouchedUtc))"
     }
     Write-Output "attempts since the last recovery: $(Get-AttemptCount)"
+    if ($state -eq 'starting') {
+        $launched = Read-Json $LaunchedFile
+        if ($launched) {
+            foreach ($dialog in Get-Dialogs $launched.ProcessId) { Write-Output "waiting on a dialog: '$($dialog.Current.Name)'" }
+        }
+    }
     if ($null -ne $launch) {
         Write-Output "editor: $($launch.ExecutablePath) (process $($launch.ProcessId), started $($launch.ProcessStartUtc))"
         Write-Output "log: $($launch.LogPath)"
@@ -467,6 +479,91 @@ function Join-Arguments($Arguments) {
     return ($quoted -join ' ')
 }
 
+# The prompts Unity can stop on while it starts, by their window's title, and the button that carries on without losing
+# anything: Keep Backups puts the scenes in Assets/_Recovery.
+$StartPrompts = @{ 'Enter Safe Mode?' = 'Ignore'; 'Scene Backup Detected' = 'Keep Backups' }
+
+# The dialogs a process has open.
+function Get-Dialogs([int]$Id) {
+    try {
+        Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes -ErrorAction Stop
+        $A = [System.Windows.Automation.AutomationElement]
+        $ofProcess = New-Object System.Windows.Automation.PropertyCondition($A::ProcessIdProperty, $Id)
+        # A dialog with an owner window is that window's child here, one without is the desktop's.
+        $found = @()
+        foreach ($window in $A::RootElement.FindAll('Children', $ofProcess)) {
+            if ($window.Current.ClassName -eq '#32770' -or $StartPrompts.ContainsKey($window.Current.Name)) { $found += $window }
+            foreach ($child in $window.FindAll('Children', $ofProcess)) {
+                if ($child.Current.ClassName -eq '#32770' -or $StartPrompts.ContainsKey($child.Current.Name)) { $found += $child }
+            }
+        }
+        return $found
+    } catch { return @() }
+}
+
+# Presses a dialog's button by its text; false when it has no such button. A plain Windows button often comes without a way
+# to press it through UI Automation (it's listed as a pane), so it's sent a click then.
+function Invoke-DialogButton($Dialog, [string]$Text) {
+    try {
+        foreach ($element in $Dialog.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition)) {
+            if ($element.Current.Name.Replace('&', '') -ne $Text) { continue }
+            $pattern = $null
+            if ($element.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
+                $pattern.Invoke()
+                return $true
+            }
+            $handle = $element.Current.NativeWindowHandle
+            if ($handle -eq 0 -or $element.Current.ClassName -notmatch 'Button') { continue }
+            if (-not ('AgentCoordination.Native' -as [type])) {
+                Add-Type -Namespace AgentCoordination -Name Native -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);'
+            }
+            $click = 0x00F5  # BM_CLICK
+            return [AgentCoordination.Native]::PostMessage([IntPtr]$handle, $click, [IntPtr]::Zero, [IntPtr]::Zero)
+        }
+    } catch { }
+    return $false
+}
+
+# Run hidden by relaunch: answers Unity's start prompts until its scripts have loaded, it's gone, or half an hour passes.
+# Any other dialog is left for a person, and recorded once.
+function Invoke-AnswerPrompts {
+    $until = (Get-Date).AddMinutes(30)
+    $noted = @{}
+    while ((Get-Date) -lt $until -and (Get-Process -Id $ProcessId -ErrorAction SilentlyContinue)) {
+        $launch = Read-Json $LaunchFile
+        if ($launch -and $launch.ProcessId -eq $ProcessId -and (Get-LiveProcess $launch.ProcessId $launch.ProcessStartUtc)) { return }
+        foreach ($dialog in Get-Dialogs $ProcessId) {
+            $title = $dialog.Current.Name
+            $answer = $StartPrompts[$title]
+            if ($answer -and (Invoke-DialogButton $dialog $answer)) {
+                Add-Attempt "answered Unity's '$title' with '$answer'"
+            } elseif (-not $noted[$title]) {
+                $noted[$title] = $true
+                Add-Attempt "Unity is waiting on a dialog while it starts: '$title'"
+            }
+        }
+        Start-Sleep -Seconds 2
+    }
+}
+
+# Unity backs up the open scenes each time play mode starts and asks what to do with the backups when it starts after a
+# crash. Moved into the crash folder, they're kept without the question. Returns where they went, or $null.
+function Move-SceneBackups {
+    $backups = Join-Path $Project 'Temp/__Backupscenes'
+    if (-not (Get-ChildItem -LiteralPath $backups -File -Recurse -ErrorAction SilentlyContinue)) { return $null }
+    $crash = Get-ChildItem -LiteralPath $CrashesDir -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1 -ExpandProperty FullName
+    if (-not $crash) {
+        $crash = Join-Path $CrashesDir ((Get-Date).ToString('yyyy-MM-dd_HHmmss'))
+        New-Item -ItemType Directory -Force -Path $crash | Out-Null
+    }
+    $target = Join-Path $crash 'scene-backup'
+    for ($i = 2; Test-Path -LiteralPath $target; $i++) { $target = Join-Path $crash "scene-backup-$i" }
+    try { Move-Item -LiteralPath $backups -Destination $target -ErrorAction Stop } catch { return $null }
+    # Which scenes were open, in the backups' order (0.backup is the first).
+    Copy-IfThere (Join-Path $Project 'Library/LastSceneManagerSetup.txt') (Join-Path $target 'open-scenes.txt') | Out-Null
+    return $target
+}
+
 function Invoke-Relaunch {
     Require-Claim
     $state = Get-EditorState
@@ -492,11 +589,22 @@ function Invoke-Relaunch {
     $hasProject = $false
     foreach ($arg in $arguments) { if ($arg -match '^-projectpath$') { $hasProject = $true } }
     if (-not $hasProject) { $arguments = @('-projectPath', $launch.ProjectPath) + $arguments }
+    if (-not ($arguments -contains '-ignoreCompilerErrors')) { $arguments += '-ignoreCompilerErrors' }
+    $backups = Move-SceneBackups
 
     $process = Start-Process -FilePath $launch.ExecutablePath -ArgumentList (Join-Arguments $arguments) -PassThru
     Write-Json $LaunchedFile @{ ProcessId = $process.Id; ProcessStartUtc = $process.StartTime.ToUniversalTime().ToString('o'); By = $Owner }
     Add-Attempt "relaunched by $Owner (process $($process.Id))"
+    # Not waited for: it ends by itself once the scripts have loaded.
+    $shell = (Get-Process -Id $PID).Path
+    Start-Process -FilePath $shell -WindowStyle Hidden -WorkingDirectory (Split-Path -Parent $PSCommandPath) -ArgumentList (Join-Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath,
+        'answer-prompts', '-ProcessId', "$($process.Id)", '-Project', $Project))
     Write-Output "relaunched: process $($process.Id). Status reads starting until the scripts load, then running; crashed if it goes down again."
+    if ($backups) {
+        Write-Output "Unity's backups of the open scenes are in $backups (open-scenes.txt has the scenes, 0.backup being the first). Unity makes them each time play mode starts, so they matter only if a scene had unsaved changes at the crash."
+        Write-Output 'If one may have, tell the user, and on their yes copy its .backup file to Assets/_Recovery/<scene>.unity for them to open. Never put it over the scene itself.'
+    }
+    Write-Output "If scripts don't compile, the Editor opens anyway: check Temp/CompileStatus.state once it's running."
 }
 
 # The Bug Reporters Unity opened for this project's crashes (it passes the project as --unity_project).
@@ -749,13 +857,22 @@ function Get-LastSignOfLife {
     return ($times | Sort-Object -Descending | Select-Object -First 1)
 }
 
-# 'held', 'queued' or $null: where $Owner is in the play-mode lock's line.
+# True for an entry of $Owner, and of $Purpose when that's given (spaces and line breaks don't matter, as in the Editor).
+function Test-OwnEntry($Item) {
+    if (-not $Item -or $Item.Owner -ne $Owner) { return $false }
+    return -not $Purpose.Trim() -or (($Item.Purpose -split '\s+' | Where-Object { $_ }) -join ' ') -eq (($Purpose -split '\s+' | Where-Object { $_ }) -join ' ')
+}
+
+# 'held', 'called', 'queued', 'refresh' (a refresh in line) or $null: where $Owner is in the play-mode lock's line. The
+# furthest along of its entries, or the one with -Purpose.
 function Get-LockPlace {
     $state = Read-Json $LockFile
     if ($null -eq $state) { return $null }
-    if ($state.Holder -and $state.Holder.Owner -eq $Owner) { return 'held' }
-    foreach ($item in @($state.Queue)) { if ($item -and $item.Owner -eq $Owner) { return 'queued' } }
-    return $null
+    if (Test-OwnEntry $state.Holder) { return $(if ($state.Holder.IsReserved) { 'called' } else { 'held' }) }
+    $own = @(@($state.Queue) | Where-Object { Test-OwnEntry $_ })
+    if ($own.Count -eq 0) { return $null }
+    # TurnKind.Refresh is 3.
+    return $(if (@($own | Where-Object { $_.Kind -ne 3 }).Count -gt 0) { 'queued' } else { 'refresh' })
 }
 
 function Exit-Wait([string]$Event, [string]$Advice, [int]$Code) {
@@ -780,6 +897,8 @@ function Invoke-Wait {
     $began = Get-UtcNow
     $unreadAtStart = (Get-Unread).Messages.Count
     $hasBeenInLine = $false
+    # The entry waited for is a refresh: over once the refresh is, not when it leaves the line to start.
+    $isRefresh = $false
     # Out of line on two checks running, so one unreadable read of the lock's file isn't taken for the end of the run.
     $missedChecks = 0
 
@@ -817,8 +936,7 @@ function Invoke-Wait {
         }
         $place = Get-LockPlace
         if ($Turn) {
-            $turnOwner = (Read-Text $TurnFile).Trim()
-            if ($turnOwner -eq $Owner) { Exit-Wait 'turn' 'Your turn: call TryAcquire again now, within the turn grace time.' 0 }
+            if ($place -eq 'called') { Exit-Wait 'turn' 'Your turn: call TryAcquire again now, with the same purpose, within the turn grace time.' 0 }
             if ($place -eq 'held') { Exit-Wait 'turn' 'You hold the lock already.' 0 }
         } else {
             if ($Marker -and $launch.LogPath -and (Test-Path -LiteralPath $launch.LogPath)) {
@@ -830,11 +948,18 @@ function Invoke-Wait {
                     $logOffset = $length
                 }
             }
-            if ($place) { $hasBeenInLine = $true; $missedChecks = 0 }
+            $refreshState = Read-Text $RefreshStateFile
+            if ($place) { $hasBeenInLine = $true; $isRefresh = $place -eq 'refresh'; $missedChecks = 0 }
+            elseif (-not $hasBeenInLine -and $refreshState -match '^refreshing') { $hasBeenInLine = $true; $isRefresh = $true }
+            elseif ($hasBeenInLine -and $isRefresh) {
+                if ($refreshState -match '^done' -and ++$missedChecks -ge 2) {
+                    Exit-Wait 'done' "The refresh is over. Scripts: $((Read-Text $CompileStateFile).Trim()) (Temp/CompileStatus.json has the errors, if any)." 0
+                }
+            }
             elseif ($hasBeenInLine -and ++$missedChecks -ge 2) { Exit-Wait 'done' 'You let go of the lock: your run finished (its finished callback has run). Read its results.' 0 }
         }
         if (-not $place -and -not $hasBeenInLine -and ($now - $began).TotalSeconds -gt 30) {
-            Exit-Wait 'not-in-line' "'$Owner' neither holds the play-mode lock nor waits in line: check the owner name, or that TryRun queued." 2
+            Exit-Wait 'not-in-line' "'$Owner' neither holds the play-mode lock nor waits in line$(if ($Purpose) { " for '$Purpose'" }): check the owner name and purpose, or that TryRun queued." 2
         }
         # The Editor stopped ticking outside a compile or import.
         if (((Read-Text $HeartbeatFile).Trim() -as [int]) -eq $editorId) {
@@ -975,4 +1100,5 @@ switch ($Command) {
     'send' { Invoke-Send }
     'inbox' { Invoke-Inbox }
     'events' { Invoke-Events }
+    'answer-prompts' { Invoke-AnswerPrompts }
 }

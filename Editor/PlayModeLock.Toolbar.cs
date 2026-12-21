@@ -7,8 +7,10 @@ using UnityEngine.UIElements;
 namespace AgentCoordination
 {
     // The lock's button on the main toolbar, a pill styled by PlayModeLock.Toolbar.uss beside this script. It reads
-    // "<AI> - <session>" with the AI's icon while an AI holds the lock in play mode, and is gone (display: none, taking
-    // no room) the rest of the time: lock free, someone pressing Play by hand, a turn not yet taken, or edit mode.
+    // "Playing - <session>" (or "Testing") with the AI's icon while an AI holds the lock in play mode, and "<action> - <session>" while the
+    // next in line, or a person's held Play, waits on something, or an agent holds the lock in edit mode for something
+    // other than tests (PlayModeLock.Waits.cs). It's gone (display: none, taking no room) the rest of the time: lock free,
+    // someone playing by hand, a turn not yet taken, or edit-mode tests.
     // Switched off in the toolbar's element picker, it stays off.
     public static partial class PlayModeLock
     {
@@ -23,6 +25,9 @@ namespace AgentCoordination
         // project gives element names elsewhere.
         const string k_ToolbarElementName = "PlayModeLock";
         const string k_ToolbarClass = "play-mode-lock";
+        const string k_ToolbarWaitingClass = "play-mode-lock--waiting";
+        // Unity's class on the picture inside the button.
+        const string k_ToolbarIconClass = "unity-editor-toolbar-element__icon";
         // Unity's class on the toolbar button itself: the pill, which carries the tooltip.
         const string k_ToolbarButtonClass = "unity-toolbar-button";
         // Set once the button has been switched on for this project, so someone switching it off again is respected.
@@ -33,6 +38,8 @@ namespace AgentCoordination
 
         static string s_ToolbarText;
         static VisualElement s_StyledToolbarElement;
+        // True while the pill shows the spinner rather than an AI's icon.
+        static bool s_IsSpinnerShown;
         static Overlay s_ToolbarOverlay;
         static double s_NextToolbarSearch;
 
@@ -44,7 +51,7 @@ namespace AgentCoordination
         {
             bool isActive = TryGetToolbarText(Load(), out string text, out string tooltip, out var agent);
             s_ToolbarText = ToolbarKey(isActive, text, agent);
-            var icon = agent == null ? null : IconOf(agent);
+            var icon = agent != null ? IconOf(agent) : isActive ? SpinnerIcon : null;
             var content = icon == null ? new MainToolbarContent(text, tooltip) : new MainToolbarContent(text, icon, tooltip);
             return new MainToolbarButton(content, OnToolbarClicked);
         }
@@ -52,6 +59,9 @@ namespace AgentCoordination
         // Rebuilds the button when what it shows changes, and shows or hides it. Called from Watch.
         static void UpdateToolbar(State state)
         {
+            var wait = WaitIn(state);
+            NoteWait(wait);
+            s_IsSpinnerShown = wait is { Owner: null };
             bool isActive = TryGetToolbarText(state, out string text, out string tooltip, out var agent);
             if (ToolbarKey(isActive, text, agent) != s_ToolbarText)
                 RefreshToolbar();
@@ -64,6 +74,7 @@ namespace AgentCoordination
             var button = s_StyledToolbarElement.Q(className: k_ToolbarButtonClass);
             if (button != null && button.tooltip != tooltip)
                 button.tooltip = tooltip;
+            s_StyledToolbarElement.EnableInClassList(k_ToolbarWaitingClass, wait != null);
             // Hidden by its inline display, which the toolbar itself sets when the button is switched on or off (a USS
             // class can't outweigh that), so only while it's switched on: switched off, it's left to the toolbar.
             if (s_ToolbarOverlay is { displayed: true })
@@ -92,9 +103,17 @@ namespace AgentCoordination
                 return;
             if (!element.styleSheets.Contains(style))
                 element.styleSheets.Add(style);
+            if (!element.ClassListContains(k_ToolbarClass))
+                element.schedule.Execute(Spin).Every(SpinnerMilliseconds);
             element.AddToClassList(k_ToolbarClass);
             s_StyledToolbarElement = element;
             s_ToolbarOverlay = overlay;
+        }
+
+        static void Spin()
+        {
+            if (s_IsSpinnerShown && s_StyledToolbarElement?.Q<Image>(className: k_ToolbarIconClass) is { } icon)
+                icon.image = SpinnerIcon;
         }
 
         static EditorWindow FindMainToolbarWindow()
@@ -111,20 +130,39 @@ namespace AgentCoordination
         static string ToolbarKey(bool isActive, string text, Agent agent) =>
             !isActive ? string.Empty : $"{text}|{agent?.IconName}|{EditorGUIUtility.isProSkin}";
 
-        // True while an AI holds the lock in play mode, with the button's "<AI> - <session>" text, its tooltip (the run's
-        // purpose, empty when none was given) and the AI.
+        // True while an AI holds the lock in play mode, with the button's "Playing - <session>" text, its tooltip (the run's
+        // purpose, empty when none was given) and the AI, whose icon is beside the text; or while something is waited on,
+        // with what's being done and whose doing it is (no AI when that isn't known).
         static bool TryGetToolbarText(State state, out string text, out string tooltip, out Agent agent)
         {
             text = tooltip = string.Empty;
             agent = null;
+            if (WaitIn(state) is { } wait)
+            {
+                text = wait.PillText;
+                if (wait.Owner != null)
+                    agent = AgentOf(state, wait.Owner, out _, out _) ?? OtherAgent;
+                string who = wait.Owners.Count == 0 ? string.Empty : $": {string.Join(", ", wait.Owners)}";
+                tooltip = $"{wait.Title}{who}.\n{wait.Detail}\n{WhatHappensNext(state)}";
+                return true;
+            }
             if (!state.IsHeld || state.Holder.IsReserved || !EditorApplication.isPlayingOrWillChangePlaymode)
                 return false;
-            agent = AgentOf(state, state.Holder.Owner, out string aiName, out _);
+            agent = AgentOf(state, state.Holder.Owner, out _, out _);
             if (agent == null)
                 return false;
-            text = $"{aiName} - {state.Holder.Owner}";
+            text = $"{(state.Holder.IsTestRun ? "Testing" : "Playing")} - {state.Holder.Owner}";
             tooltip = string.IsNullOrWhiteSpace(state.Holder.Purpose) ? string.Empty : state.Holder.Purpose.Trim();
             return true;
+        }
+
+        // Who goes once the wait is over.
+        static string WhatHappensNext(State state)
+        {
+            if (IsPlayHeld)
+                return "You pressed Play: it starts by itself after this. Press Play again to cancel.";
+            string next = state.IsHeld && state.Holder.IsReserved ? state.Holder.Owner : state.Queue.Count > 0 ? state.Queue[0].Owner : null;
+            return next == null ? string.Empty : $"Next: {next}.";
         }
 
         // The same choice as the Stop button: stop the agent's run, take play mode over from it, or leave it. A lock that's
@@ -134,6 +172,11 @@ namespace AgentCoordination
             if (IsLockRunPlaying())
             {
                 AskAboutAgentRun();
+                return;
+            }
+            if (CurrentWait is { } wait)
+            {
+                OnWaitClicked(wait);
                 return;
             }
             var holder = Current;

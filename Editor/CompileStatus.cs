@@ -69,6 +69,25 @@ namespace AgentCoordination
         /// <summary>True when the last compile failed.</summary>
         public static bool HasFailed => EditorUtility.scriptCompilationFailed;
 
+        // The sessions whose files the last compile's errors are in; empty when nobody claims them.
+        internal static List<string> FailedOwners()
+        {
+            var owners = new List<string>();
+            if (!StateFile.TryRead(ReportPath, out string json) || string.IsNullOrWhiteSpace(json))
+                return owners;
+            try
+            {
+                foreach (var error in JsonUtility.FromJson<Report>(json).Errors)
+                    if (!string.IsNullOrEmpty(error.ClaimedBy) && !owners.Contains(error.ClaimedBy))
+                        owners.Add(error.ClaimedBy);
+            }
+            catch (ArgumentException)
+            {
+                // Read while it was being written: the owners are there at the next look.
+            }
+            return owners;
+        }
+
         /// <summary>Listens to compiles, from each load of the scripts on. Unity calls this; don't call it.</summary>
         [OnCodeLoaded]
         public static void ListenToCompiles()

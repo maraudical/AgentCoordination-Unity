@@ -32,6 +32,7 @@ namespace AgentCoordination
         {
             public string Owner;
             public string Purpose;
+            public Waiter Turn = new Waiter();
             public string ReportPath;
             public float TimeoutSeconds;
             public int[] Modes = Array.Empty<int>();
@@ -78,8 +79,11 @@ namespace AgentCoordination
         /// <param name="purpose">What the run is for.</param>
         /// <param name="agent">Your AI's name ("Claude", "Gemini", "Codex", "Cursor"...): the toolbar shows it with its
         /// icon. Left out, it is worked out from the call where it can be (see <see cref="DetectCallingAgent"/>).</param>
+        /// <param name="priority">How urgent it is (see <see cref="TurnPriority"/>). Always say; left out, it's P2.</param>
+        /// <param name="priorityReason">Why, in a few words. P0 needs it.</param>
         public static bool TryRunTests(string owner, string purpose, TestMode modes, string[] assemblyNames, out string reportPath,
-            string[] testNames = null, float timeoutSeconds = DefaultTestTimeoutSeconds, string agent = null)
+            string[] testNames = null, float timeoutSeconds = DefaultTestTimeoutSeconds, string agent = null,
+            TurnPriority? priority = null, string priorityReason = null)
         {
             if (string.IsNullOrWhiteSpace(owner))
                 throw new ArgumentException("Name who is running the tests.", nameof(owner));
@@ -92,12 +96,20 @@ namespace AgentCoordination
             if (order.Count == 0)
                 throw new ArgumentException("Say which test modes to run.", nameof(modes));
 
+            var turn = NewTurn(owner, purpose, TurnKind.Tests, priority, priorityReason);
+            purpose = turn.Purpose;
+            AskForOwnScripts(turn);
             Directory.CreateDirectory(TestReportFolder);
-            reportPath = $"{TestReportFolder}/{DateTime.Now:yyyyMMdd-HHmmss}-{Sanitize(owner)}.md";
+            string name = $"{TestReportFolder}/{DateTime.Now:yyyyMMdd-HHmmss}-{Sanitize(owner)}";
+            reportPath = $"{name}.md";
+            // Several queued in the same second each get their own report.
+            for (int i = 2; File.Exists(reportPath); i++)
+                reportPath = $"{name}-{i}.md";
             var request = new TestRequest
             {
                 Owner = owner,
-                Purpose = purpose ?? string.Empty,
+                Purpose = purpose,
+                Turn = turn,
                 ReportPath = reportPath,
                 TimeoutSeconds = timeoutSeconds > 0f ? Mathf.Max(60f, timeoutSeconds) : CoordinationSettings.TestTimeoutSeconds,
                 Modes = order.ToArray(),
@@ -110,14 +122,14 @@ namespace AgentCoordination
             {
                 // A test run in this Editor is going: wait behind it.
                 var state = Load();
-                Enqueue(state, owner, purpose);
+                Join(state, turn);
                 Save(state);
                 QueueTests(request);
                 Debug.Log($"{k_Marker} '{owner}' queued tests '{purpose}': a test run is going. They start by itself on their turn; report: {reportPath}");
                 return true;
             }
             string blocker = null;
-            if (s_Run == null && TryAcquire(owner, purpose, out blocker, request.TimeoutSeconds))
+            if (s_Run == null && TryAcquire(turn, out blocker, request.TimeoutSeconds, true))
             {
                 StartTests(request);
                 return true;
@@ -126,7 +138,7 @@ namespace AgentCoordination
             {
                 blocker = $"'{s_Run.Owner}' has a run going";
                 var state = Load();
-                Enqueue(state, owner, purpose);
+                Join(state, turn);
                 Save(state);
             }
             QueueTests(request);
@@ -384,7 +396,7 @@ namespace AgentCoordination
             List<TestRequest> superseded = null;
             for (int i = queue.Items.Count - 1; i >= 0; i--)
             {
-                if (queue.Items[i].Owner == request.Owner)
+                if (queue.Items[i].Owner == request.Owner && queue.Items[i].Purpose == request.Purpose)
                 {
                     superseded ??= new List<TestRequest>();
                     superseded.Add(queue.Items[i]);
@@ -399,15 +411,15 @@ namespace AgentCoordination
                 {
                     Append(old, $"Replaced by a newer queued test run ('{request.Purpose}').");
                     Append(old, TestReportDoneLine);
-                    Debug.LogWarning($"{k_Marker} '{old.Owner}' replaced its queued tests '{old.Purpose}' with '{request.Purpose}'.");
+                    Debug.LogWarning($"{k_Marker} '{old.Owner}' queued tests '{request.Purpose}' again; they replace the ones waiting.");
                 }
             }
         }
 
-        static void DropQueuedTests(string owner)
+        static void DropQueuedTests(string owner, string purpose)
         {
             var queue = QueuedTests();
-            if (queue.Items.RemoveAll(r => r.Owner == owner) > 0)
+            if (queue.Items.RemoveAll(r => r.Owner == owner && (purpose == null || r.Purpose == purpose)) > 0)
                 SessionState.SetString(k_QueuedTestsKey, JsonUtility.ToJson(queue));
         }
 
@@ -417,12 +429,12 @@ namespace AgentCoordination
             if (!state.IsHeld || !state.Holder.IsReserved || ActiveTests() != null || s_Run != null)
                 return;
             var queue = QueuedTests();
-            int index = queue.Items.FindIndex(r => r.Owner == state.Holder.Owner);
+            int index = queue.Items.FindIndex(r => state.Holder.Place.Is(r.Owner, r.Purpose));
             if (index < 0)
                 return;
             var request = queue.Items[index];
             // Out of the queue only once it has the lock: a failed start stays queued for the next try.
-            if (!TryAcquire(request.Owner, request.Purpose, out _, request.TimeoutSeconds, false))
+            if (!TryAcquire(request.Turn, out _, request.TimeoutSeconds, false))
                 return;
             queue.Items.RemoveAt(index);
             SessionState.SetString(k_QueuedTestsKey, JsonUtility.ToJson(queue));
@@ -434,7 +446,7 @@ namespace AgentCoordination
         static void DropLapsedTests(State state)
         {
             var request = ActiveTests();
-            if (request == null || (state.IsHeld && state.Holder.Owner == request.Owner))
+            if (request == null || (state.IsHeld && !state.Holder.IsReserved && state.Holder.Place.Is(request.Owner, request.Purpose)))
                 return;
             SetActiveTests(null);
             Append(request, "The lock lapsed or was cleared before the run finished.");

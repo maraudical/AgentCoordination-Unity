@@ -8,19 +8,23 @@ namespace AgentCoordination
 {
     /// <summary>
     /// Window &gt; AI &gt; Play Mode Queue: who has play mode now (an agent's run, a test run, a person playing, or someone
-    /// called to take their turn) and who is waiting, in order, kept up to date. The layout is in PlayModeQueueWindow.uxml
-    /// and the styling in PlayModeQueueWindow.uss, beside this script.
+    /// called to take their turn), or the session that goes ahead of the line because it's compiling, editing, saving and so
+    /// on, and who is waiting, in order, kept up to date. The layout is in PlayModeQueueWindow.uxml and the styling in PlayModeQueueWindow.uss, beside this script.
     /// </summary>
     public sealed class PlayModeQueueWindow : EditorWindow
     {
         const string k_MenuPath = "Window/AI/Play Mode Queue";
         const string k_Title = "Play Mode Queue";
         const long k_RefreshMilliseconds = 500;
+        // In place of a time for something that lasts until somebody ends it: infinity.
+        const string k_NoLimit = "\u221E";
+        const string k_DragTooltip = "Drag to change its priority: P0 at the top of the line, P4 at the bottom, or what's between the two you drop it between.";
 
         const string k_BlockClass = "play-mode-queue__block";
         const string k_BlockPersonClass = "play-mode-queue__block--person";
         const string k_BlockAgentPlayingClass = "play-mode-queue__block--agent-playing";
         const string k_BlockCalledClass = "play-mode-queue__block--called";
+        const string k_BlockWaitingClass = "play-mode-queue__block--waiting";
         const string k_BlockFreeClass = "play-mode-queue__block--free";
         const string k_BlockDraggableClass = "play-mode-queue__block--draggable";
         const string k_BlockDraggingClass = "play-mode-queue__block--dragging";
@@ -33,6 +37,8 @@ namespace AgentCoordination
         HelpBox m_Notice;
         Label m_LineHeader;
         BlockView m_NowBlock;
+        // True while the block on top shows the spinner rather than an AI's icon.
+        bool m_IsSpinnerShown;
         readonly List<BlockView> m_LineBlocks = new();
 
         // Dragging a waiting block to another place in line.
@@ -71,6 +77,7 @@ namespace AgentCoordination
 
             Refresh();
             rootVisualElement.schedule.Execute(Refresh).Every(k_RefreshMilliseconds);
+            rootVisualElement.schedule.Execute(Spin).Every(PlayModeLock.SpinnerMilliseconds);
         }
 
         // Read from the lock's file each time. The blocks stay: only what changed in them is set (a time, a name), so they
@@ -80,19 +87,22 @@ namespace AgentCoordination
         {
             var holder = PlayModeLock.Current;
             var queue = PlayModeLock.Queue;
-            bool hasUnsaved = PlayModeLock.HasUnsavedScenes(out string unsaved);
+            var wait = PlayModeLock.CurrentWait;
+            m_IsSpinnerShown = wait is { Owner: null };
 
-            m_NowBlock.Show(NowBlock(holder));
+            // The entry on top isn't listed again below.
+            var rows = LineRow.Build(holder, queue, wait, out var acting);
+            // Tests are a turn like any other, so they keep their own block even while a held Play waits on them.
+            bool isActionShown = wait != null && wait.Reason != PlayModeLock.WaitReason.RunningTests;
+            m_NowBlock.Show(isActionShown ? ActionBlock(wait, acting, holder) : NowBlock(holder));
 
             // A drag is called off when the line changes under it (someone joins, leaves or is called).
-            if (m_Pressed != null && (queue.Count != m_LineBlocks.Count || !HasOwner(queue, m_Pressed.Owner)))
+            if (m_Pressed != null && (rows.Count != m_LineBlocks.Count || !rows.Exists(r => r.Waiter.Is(m_Pressed.Row.Owner, m_Pressed.Row.Purpose) && !r.IsCalled)))
                 EndDrag(isDropped: false);
 
-            while (m_LineBlocks.Count < queue.Count)
+            while (m_LineBlocks.Count < rows.Count)
             {
                 var block = new BlockView();
-                block.Root.AddToClassList(k_BlockDraggableClass);
-                block.Root.tooltip = "Drag to change the order of the line.";
                 block.Root.RegisterCallback<PointerDownEvent>(e => OnPointerDown(block, e));
                 block.Root.RegisterCallback<PointerMoveEvent>(OnPointerMove);
                 block.Root.RegisterCallback<PointerUpEvent>(OnPointerUp);
@@ -100,40 +110,43 @@ namespace AgentCoordination
                 m_LineBlocks.Add(block);
                 m_Line.Add(block.Root);
             }
-            while (m_LineBlocks.Count > queue.Count)
+            while (m_LineBlocks.Count > rows.Count)
             {
                 m_LineBlocks[^1].Root.RemoveFromHierarchy();
                 m_LineBlocks.RemoveAt(m_LineBlocks.Count - 1);
             }
-            for (int i = 0; i < queue.Count; i++)
+            for (int i = 0; i < rows.Count; i++)
             {
-                m_LineBlocks[i].Owner = queue[i].Owner;
-                m_LineBlocks[i].Show(WaiterBlock(i + 1, queue[i]));
+                var block = m_LineBlocks[i];
+                block.Row = rows[i];
+                block.Show(RowBlock(rows[i]));
+                bool isDraggable = !rows[i].IsCalled;
+                if (block.Root.ClassListContains(k_BlockDraggableClass) != isDraggable)
+                {
+                    block.Root.EnableInClassList(k_BlockDraggableClass, isDraggable);
+                    block.Root.tooltip = isDraggable ? k_DragTooltip : string.Empty;
+                }
             }
             m_DropIndicator.BringToFront();
 
-            SetText(m_LineHeader, queue.Count == 0 ? "In Line" : $"In Line ({queue.Count})");
-            SetShown(m_LineEmpty, queue.Count == 0);
+            SetText(m_LineHeader, rows.Count == 0 ? "In Line" : $"In Line ({rows.Count})");
+            SetShown(m_LineEmpty, rows.Count == 0);
 
-            string notice = Notice(holder, queue.Count, hasUnsaved, unsaved) ?? string.Empty;
+            string notice = Notice(holder, queue.Count) ?? string.Empty;
             if (m_Notice.text != notice)
                 m_Notice.text = notice;
             SetShown(m_Notice, notice.Length > 0);
         }
 
-        static bool HasOwner(IReadOnlyList<PlayModeLock.Waiter> queue, string owner)
+        void Spin()
         {
-            foreach (var waiter in queue)
-            {
-                if (waiter.Owner == owner)
-                    return true;
-            }
-            return false;
+            if (m_IsSpinnerShown)
+                m_NowBlock.SetIcon(PlayModeLock.SpinnerIcon);
         }
 
         void OnPointerDown(BlockView block, PointerDownEvent e)
         {
-            if (e.button != 0 || m_Pressed != null)
+            if (e.button != 0 || m_Pressed != null || block.Row is not { IsCalled: false })
                 return;
             m_Pressed = block;
             m_PressStart = e.position;
@@ -172,6 +185,9 @@ namespace AgentCoordination
             m_DropIndex = others.FindIndex(b => pointerY < b.Root.worldBound.center.y);
             if (m_DropIndex < 0)
                 m_DropIndex = others.Count;
+            // Nobody goes ahead of a session that's been called already.
+            if (m_DropIndex == 0 && others.Count > 0 && others[0].Row.IsCalled)
+                m_DropIndex = 1;
             if (others.Count == 0)
             {
                 m_DropIndicator.style.display = DisplayStyle.None;
@@ -205,10 +221,35 @@ namespace AgentCoordination
             }
             if (!isDropped || dropIndex < 0)
                 return;
-            int from = m_LineBlocks.IndexOf(pressed);
-            if (from >= 0 && dropIndex != from)
-                PlayModeLock.MoveInQueue(pressed.Owner, dropIndex + 1);
+            // Dropped where it was, it stays put, whoever is on top and so missing from the rows around it.
+            if (dropIndex != m_LineBlocks.IndexOf(pressed))
+            {
+                var others = m_LineBlocks.FindAll(b => b != pressed);
+                var above = dropIndex > 0 ? others[dropIndex - 1].Row : null;
+                var below = dropIndex < others.Count ? others[dropIndex].Row : null;
+                PlayModeLock.PlaceByPerson(pressed.Row.Waiter, LineRow.PriorityBetween(above, below), below?.Waiter);
+            }
             Refresh();
+        }
+
+        // A session that goes ahead of the line for something other than playing or testing: what it's doing and for how
+        // long, when that ends at the latest (or, for a compile, how long the last one took), then the session and its
+        // purpose as ever (a refresh's own, once it has started). With no purpose given, or no session known, the reason
+        // stands in.
+        static Block ActionBlock(PlayModeLock.Wait wait, LineRow acting, PlayModeLock.Holder holder)
+        {
+            var now = DateTime.UtcNow;
+            var action = new Stat(wait.Action, Duration(now - PlayModeLock.WaitingSince), ActionIcons.Of(wait.Reason));
+            var limit = wait.IsLoadingScripts
+                ? new Stat("Last took", SharedRefresh.LastCompileTook is { } took ? Duration(took) : "-")
+                : new Stat("Ends in", wait.EndsUtc is { } ends ? Duration(ends - now) : k_NoLimit);
+            if (wait.Owner == null)
+                return new Block(action, limit, PlayModeLock.SpinnerIcon, wait.Title, wait.Detail, k_BlockWaitingClass);
+            var agent = PlayModeLock.AgentOf(wait.Owner) ?? PlayModeLock.OtherAgent;
+            string purpose = wait.IsLoadingScripts ? SharedRefresh.RefreshingPurpose
+                : acting?.Purpose ?? (holder?.Owner == wait.Owner ? holder.Purpose : null);
+            return new Block(action, limit, PlayModeLock.IconOf(agent), Title(agent, wait.Owner) + wait.More,
+                string.IsNullOrWhiteSpace(purpose) ? wait.Detail : purpose, k_BlockWaitingClass);
         }
 
         static Block NowBlock(PlayModeLock.Holder holder)
@@ -224,44 +265,61 @@ namespace AgentCoordination
             string left = Duration(holder.Expires - now);
             if (holder.IsByHand)
             {
-                return new Block(new Stat("Playing", held), new Stat("Ends", "\u221E"),
+                return new Block(new Stat("Playing", held, ActionIcons.Playing), new Stat("Ends in", k_NoLimit),
                     EditorGUIUtility.IconContent("d_PlayButton").image, "A person is playing",
                     "Play was pressed in the Editor. Waiting until it has ended.", k_BlockPersonClass);
             }
 
-            var agent = PlayModeLock.AgentOf(holder.Owner);
+            var agent = PlayModeLock.AgentOf(holder.Owner) ?? PlayModeLock.OtherAgent;
             if (holder.IsReserved)
             {
-                return new Block(new Stat("Called", held), new Stat("Take within", left), PlayModeLock.IconOf(agent),
+                return new Block(new Stat("Called", held, ActionIcons.Called), new Stat("Take within", left), PlayModeLock.IconOf(agent),
                     Title(agent, holder.Owner), holder.Purpose, k_BlockCalledClass);
             }
 
             // Blue whenever play mode is on under this holder, a play-mode test run's included; edit-mode tests stay grey.
             bool isPlaying = EditorApplication.isPlaying;
-            string doing = holder.IsTestRun ? "Running tests" : isPlaying ? "Playing" : "Holding";
-            return new Block(new Stat(doing, held), new Stat("Ends in", left), PlayModeLock.IconOf(agent), Title(agent, holder.Owner),
+            var doing = holder.IsTestRun ? new Stat("Running tests", held, ActionIcons.Tests)
+                : isPlaying ? new Stat("Playing", held, ActionIcons.Playing)
+                : new Stat("Holding", held, ActionIcons.Of(PlayModeLock.WaitReason.Holding));
+            return new Block(doing, new Stat("Ends in", left), PlayModeLock.IconOf(agent), Title(agent, holder.Owner),
                 holder.Purpose, isPlaying ? k_BlockAgentPlayingClass : null);
         }
 
-        static Block WaiterBlock(int place, PlayModeLock.Waiter waiter)
+        static Block RowBlock(LineRow row)
         {
-            var agent = PlayModeLock.AgentOf(waiter.Owner);
-            var waited = DateTime.UtcNow - new DateTime(waiter.QueuedUtcTicks, DateTimeKind.Utc);
-            return new Block(new Stat("In Queue", $"{place}"), new Stat("Waiting", Duration(waited)), PlayModeLock.IconOf(agent),
-                Title(agent, waiter.Owner), waiter.Purpose, null);
+            var agent = PlayModeLock.AgentOf(row.Owner) ?? PlayModeLock.OtherAgent;
+            return new Block(new Stat("Priority", $"{row.Waiter.Priority}", ActionIcons.Of(row.Waiter.Kind), PriorityTooltip(row.Waiter)),
+                new Stat(row.IsCalled ? "Called" : "Waiting", Duration(DateTime.UtcNow - row.SinceUtc)),
+                PlayModeLock.IconOf(agent), Title(agent, row.Owner), row.Purpose, null);
         }
 
-        // What's holding the line up, when something is.
-        static string Notice(PlayModeLock.Holder holder, int waiting, bool hasUnsaved, string unsaved)
+        // What the level means, and why this entry has it.
+        static string PriorityTooltip(PlayModeLock.Waiter waiter)
         {
-            if (hasUnsaved && (waiting > 0 || holder is { IsReserved: true }))
-                return $"Nothing can start while a scene has unsaved changes ({unsaved}): Unity would stop on its \"Scene(s) Have Been Modified\" dialog. The next run starts by itself once they're saved.";
+            string meaning = waiter.Priority switch
+            {
+                TurnPriority.P0 => "everyone is blocked",
+                TurnPriority.P1 => "the user is waiting on it",
+                TurnPriority.P2 => "normal work",
+                TurnPriority.P3 => "a long comparison or measurement",
+                _ => "whenever there's time"
+            };
+            string raised = !waiter.IsPriorityByPerson && waiter.Priority < waiter.AskedPriority ? $"\nRaised from {waiter.AskedPriority} while it waited." : string.Empty;
+            string reason = waiter.PriorityReason.Length > 0 ? $"\n{waiter.PriorityReason}" : string.Empty;
+            return $"{waiter.Priority}: {meaning}.{reason}{raised}";
+        }
+
+        // What's holding the line up, when it's a person playing.
+        static string Notice(PlayModeLock.Holder holder, int waiting)
+        {
             if (holder is { IsByHand: true } && waiting > 0)
                 return "The line is waiting for the person playing to stop. The next run starts by itself when they do.";
             return null;
         }
 
-        static string Title(PlayModeLock.Agent agent, string owner) => $"{agent.Name} - {owner}";
+        // A session that never said which AI it is, and whose name doesn't tell, is "Other AI".
+        static string Title(PlayModeLock.Agent agent, string owner) => $"{(agent ?? PlayModeLock.OtherAgent).Name} - {owner}";
 
         // Sets a label's text (and its tooltip to match) only when it changes.
         static void SetText(Label label, string text, bool hasTooltip = false)
@@ -279,17 +337,22 @@ namespace AgentCoordination
                 element.style.display = display;
         }
 
-        // One half of a block's top bar: what it is on the left, its number on the right, so a changing number never moves
-        // the words.
+        // One half of a block's top bar: what it is on the left (after an icon, in the first half), its number on the right,
+        // so a changing number never moves the words.
         readonly struct Stat
         {
             public readonly string Name;
             public readonly string Value;
+            /// <summary>One of <see cref="ActionIcons"/>, or null for none.</summary>
+            public readonly string Icon;
+            public readonly string Tooltip;
 
-            public Stat(string name, string value)
+            public Stat(string name, string value, string icon = null, string tooltip = null)
             {
                 Name = name;
                 Value = value;
+                Icon = icon;
+                Tooltip = tooltip ?? string.Empty;
             }
         }
 
@@ -319,12 +382,14 @@ namespace AgentCoordination
         // the purpose. Show sets only what differs from what it shows already.
         sealed class BlockView
         {
-            static readonly string[] k_Modifiers = { k_BlockPersonClass, k_BlockAgentPlayingClass, k_BlockCalledClass, k_BlockFreeClass };
+            static readonly string[] k_Modifiers = { k_BlockPersonClass, k_BlockAgentPlayingClass, k_BlockCalledClass, k_BlockWaitingClass, k_BlockFreeClass };
 
             public readonly VisualElement Root = new();
-            /// <summary>Whose block it is in the line (null for the block on top).</summary>
-            public string Owner;
+            /// <summary>Whose place in line it shows (null for the block on top).</summary>
+            public LineRow Row;
             readonly VisualElement m_Header = new();
+            readonly VisualElement m_First;
+            readonly Image m_ActionIcon = new();
             readonly Label m_FirstName = new();
             readonly Label m_FirstValue = new();
             readonly Label m_SecondName = new();
@@ -338,7 +403,10 @@ namespace AgentCoordination
                 Root.AddToClassList(k_BlockClass);
 
                 m_Header.AddToClassList("play-mode-queue__header");
-                m_Header.Add(StatElement(m_FirstName, m_FirstValue));
+                m_ActionIcon.AddToClassList("play-mode-queue__action-icon");
+                m_Header.Add(m_ActionIcon);
+                m_First = StatElement(m_FirstName, m_FirstValue);
+                m_Header.Add(m_First);
                 var divider = new VisualElement();
                 divider.AddToClassList("play-mode-queue__divider");
                 m_Header.Add(divider);
@@ -376,16 +444,26 @@ namespace AgentCoordination
                     SetText(m_FirstValue, block.First.Value.Value);
                     SetText(m_SecondName, block.Second.Value.Name);
                     SetText(m_SecondValue, block.Second.Value.Value);
+                    if (m_First.tooltip != block.First.Value.Tooltip)
+                        m_First.tooltip = block.First.Value.Tooltip;
+                    SetShown(m_ActionIcon, block.First.Value.Icon != null);
+                    if (block.First.Value.Icon != null)
+                        ActionIcons.Show(m_ActionIcon, block.First.Value.Icon);
                 }
 
-                if (m_Icon.image != block.Icon)
-                    m_Icon.image = block.Icon;
-                SetShown(m_Icon, block.Icon != null);
+                SetIcon(block.Icon);
 
                 SetText(m_Title, block.Title, hasTooltip: true);
                 string purpose = string.IsNullOrWhiteSpace(block.Purpose) ? string.Empty : block.Purpose.Trim();
                 SetText(m_Purpose, purpose, hasTooltip: true);
                 SetShown(m_Purpose, purpose.Length > 0);
+            }
+
+            public void SetIcon(Texture icon)
+            {
+                if (m_Icon.image != icon)
+                    m_Icon.image = icon;
+                SetShown(m_Icon, icon != null);
             }
 
             static VisualElement StatElement(Label name, Label value)

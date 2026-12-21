@@ -24,6 +24,7 @@ namespace AgentCoordination
         [SerializeField] float m_TestTimeoutSeconds = 1800f;
         [SerializeField] float m_TurnGraceSeconds = 120f;
         [SerializeField] float m_QueueTimeoutSeconds = 3600f;
+        [SerializeField] float m_PriorityRaiseMinutes = 15f;
         [SerializeField] float m_EditClaimLifetimeMinutes = 20f;
         [SerializeField] float m_RecoveryClaimLifetimeMinutes = 20f;
         [SerializeField] float m_EditorHangSeconds = 90f;
@@ -86,6 +87,16 @@ namespace AgentCoordination
         {
             get => Mathf.Max(10f, instance.m_QueueTimeoutSeconds);
             set => Set(ref instance.m_QueueTimeoutSeconds, value);
+        }
+
+        /// <summary>
+        /// How long something waits in line before it goes up one priority level (never to P0), so nothing waits for ever
+        /// behind more urgent work. 0: never.
+        /// </summary>
+        public static float PriorityRaiseMinutes
+        {
+            get => Mathf.Max(0f, instance.m_PriorityRaiseMinutes);
+            set => Set(ref instance.m_PriorityRaiseMinutes, value);
         }
 
         /// <summary>How long an edit claim (<c>Temp/EditClaims</c>) holds others' refreshes back after it was last written.</summary>

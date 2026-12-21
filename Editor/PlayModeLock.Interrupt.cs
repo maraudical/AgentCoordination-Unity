@@ -95,7 +95,7 @@ namespace AgentCoordination
                 WriteNotice(holder.Owner, CrashedNotice,
                     $"The Editor crashed during your play session{what} and has been started again; your run is gone. Read the crash report in {EditorLaunch.CrashReportFolder} first: if your run caused the crash, fix that before running again. Otherwise, run it again.");
             }
-            CallNext(state, "the Editor crashed");
+            Free(state, "the Editor crashed");
             Save(state);
         }
 
@@ -158,14 +158,14 @@ namespace AgentCoordination
             var state = Load();
             if (!state.IsHeld || state.Holder.Owner != owner)
                 return;
-            PutFirstInLine(state, owner, holder.Purpose);
+            ReturnToLine(state, state.Holder.Place);
             state.Holder = NewByHandHolder();
             Save(state);
             // Play mode is the person's now: not the agent's to be ended when its lock is gone.
             SessionState.SetString(k_PlayOwnerKey, string.Empty);
             SessionState.EraseString(k_RunOwnerKey);
             WriteNotice(owner, TakenOverNotice,
-                $"A person took over play mode from your run{what} at {DateTime.Now:HH:mm}. Your run ended early, so redo whatever it was doing in play mode. You're first in line for when they stop: call TryRun again now and it starts by itself on your turn (holding the lock with TryAcquire, wait for your name in {TurnFilePath} and take it within {TurnGraceSeconds:F0} s). No need to ask them first.");
+                $"A person took over play mode from your run{what} at {DateTime.Now:HH:mm}. Your run ended early, so redo whatever it was doing in play mode. You keep your place at the front of the line for when they stop: call TryRun again now with the same purpose and it starts by itself on your turn (holding the lock with TryAcquire, wait for your name in {TurnFilePath} and take it within {TurnGraceSeconds:F0} s). No need to ask them first.");
 
             var run = s_Run;
             if (run == null || run.Owner != owner)

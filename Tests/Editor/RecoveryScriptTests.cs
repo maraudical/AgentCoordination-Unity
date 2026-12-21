@@ -135,6 +135,33 @@ namespace AgentCoordination.Tests
             Assert.That(AgentMessages.PeekNew("Camera rig"), Is.Empty, "The Editor sees it read too.");
         }
 
+        [Test]
+        public void RelaunchKeepsTheSceneBackupsAndSkipsThePrompts()
+        {
+            string root = Path.Combine(m_Project, "Logs", "AgentCoordination");
+            string crash = Path.Combine(root, "Crashes", "2026-01-01_000000");
+            string backups = Path.Combine(m_Project, "Temp", "__Backupscenes");
+            Directory.CreateDirectory(crash);
+            Directory.CreateDirectory(backups);
+            Directory.CreateDirectory(Path.Combine(root, "Recovery"));
+            File.WriteAllText(Path.Combine(backups, "0.backup"), "scene");
+            string now = DateTime.UtcNow.ToString("o");
+            File.WriteAllText(Path.Combine(root, "Recovery", "claim.json"), $"{{\"Owner\":\"Me\",\"ClaimedUtc\":\"{now}\",\"TouchedUtc\":\"{now}\"}}");
+            // A program that writes down what it was started with stands in for the Editor.
+            string started = Path.Combine(m_Project, "started.txt");
+            File.WriteAllText(Path.Combine(m_Project, "editor.cmd"), $"@echo %* > \"{started}\"\r\n");
+            File.WriteAllText(Path.Combine(root, "Editor.json"),
+                $"{{\"ProcessId\":0,\"QuitCleanly\":false,\"ProjectPath\":{Json(m_Project)},\"ExecutablePath\":{Json(Path.Combine(m_Project, "editor.cmd"))},\"Arguments\":[]}}");
+
+            var result = Recovery("relaunch -Owner Me");
+            Assert.That(result.ExitCode, Is.EqualTo(0), result.Output + result.Error);
+            Assert.That(Directory.Exists(backups), Is.False);
+            Assert.That(File.ReadAllText(Path.Combine(crash, "scene-backup", "0.backup")), Is.EqualTo("scene"));
+            Assert.That(result.Output, Does.Contain("scene-backup"));
+            Assert.That(() => File.Exists(started) ? File.ReadAllText(started) : string.Empty,
+                Does.Contain("-ignoreCompilerErrors").After(5000, 100));
+        }
+
         // ---- running the scripts ------------------------------------------------------------------------------------
 
         struct Result

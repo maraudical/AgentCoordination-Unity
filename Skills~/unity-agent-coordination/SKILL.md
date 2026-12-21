@@ -35,7 +35,8 @@ PlayModeLock.TryRun(owner, "Sleeve stays on the arm for 600 frames",
     },
     maxFrames: 1200,
     finished: completed => Debug.Log($"[SleeveRun-7] completed={completed} worst={worst}"),
-    agent: "Claude");
+    agent: "Claude",
+    priority: TurnPriority.P2, priorityReason: "Checks the sleeve fix");
 ```
 
 - Called while the lock is busy, it queues and starts by itself on its turn. Don't call it again in a loop.
@@ -53,11 +54,39 @@ First line of its output: `done`, `stopped`, `taken-over`, `crashed`, `quit`, `r
 `not-in-line` or `timeout`; the second says what to do. `message` means another session wrote to you: read it with
 `inbox`, answer if it asks, and start the wait again if your run is still going.
 
-### Several runs in a row (an A/B)
+### The line, and how urgent you are
 
-One run per owner can be going or queued at a time; a second `TryRun` while one is queued replaces it. Start each arm
-from the previous arm's `finished`, which is called after the lock is let go, so the next arm takes its turn like any
-other run:
+Runs, test runs, recompiles and the lock taken by hand wait in one line. Give each a priority and a short reason:
+
+| Priority | For |
+|---|---|
+| `P0` | Everyone is blocked: a crash, scripts that don't compile. Needs a reason |
+| `P1` | The user is waiting on the result right now |
+| `P2` | Normal work: trying out a fix or a feature |
+| `P3` | Long comparisons and measurements nobody is waiting on |
+| `P4` | Whatever can wait: text and looks, checks that are only nice to have |
+
+- First come, first served within a level. A run that's going is never interrupted, and one that can't start yet (a scene
+  is unsaved, somebody is still editing) lets those behind it that can go first.
+- Every 15 minutes of waiting raises a priority by one level, never to P0 (Preferences > AI > Coordination).
+- Let the line decide: don't message others to go first, or to hold their runs or refreshes.
+- Several things can wait at once, each with its own purpose saying what it is. The same purpose again replaces the one
+  waiting. Wait for one of them with the recovery script's `wait -Owner "<owner>" -Purpose "<purpose>"`.
+- `PlayModeLock.SetPriority(owner, purpose, TurnPriority.P1, "the user asked for the result")` changes one (purpose
+  `null`: all of yours). When your user told you to, add `didUserAsk: true`: only that changes what a person placed.
+- `PlayModeLock.LeaveQueue(owner, purpose)` takes one out.
+
+```csharp
+// A fix, its recompile and its tests, all in line at once. The tests wait for the recompile by themselves.
+SharedRefresh.TryRefresh(owner, "Recompile the sleeve fix", TurnPriority.P2, "Checks the sleeve fix");
+PlayModeLock.TryRunTests(owner, "Sleeve tests", TestMode.EditMode, new[] { "Project.Cloth.Tests" }, out string report,
+    agent: "Claude", priority: TurnPriority.P2, priorityReason: "Checks the sleeve fix");
+```
+
+### Several runs in a set order (an A/B)
+
+Start each arm from the previous arm's `finished`, which is called after the lock is let go, so the next arm takes its
+turn like any other run:
 
 ```csharp
 void RunArm(int arm)
@@ -68,7 +97,7 @@ void RunArm(int arm)
         Debug.Log($"[AB-3] arm {arm} ok={ok} result={Measure()}");
         if (ok && arm < 2)
             RunArm(arm + 1);
-    }, agent: "Claude");
+    }, agent: "Claude", priority: TurnPriority.P3, priorityReason: "Long comparison");
 }
 RunArm(1);
 ```
@@ -84,7 +113,7 @@ without completing, read `Temp/PlayModeLock.Notices/<owner>.txt`:
 - `lost`: a script reload cut your run off; the Editor ended play mode. Run it again.
 - `lapsed`: your lock ran out while play mode was on; the Editor ended play mode. Run again if you still need it.
 - `requeue`: a compile wiped your queued `TryRun` before it started (its code is gone). You keep your place in line:
-  call `TryRun` again.
+  call `TryRun` again with the same purpose. Queued test runs and refreshes survive a compile.
 
 ### When the Editor won't run your C#
 
@@ -104,8 +133,7 @@ run is cut off by a script reload or its lock runs out.
 Only when `TryRun` doesn't fit. `TryAcquire(owner, purpose, out blocker, agent: "Claude")` either takes it or puts you
 in line. In line, wait with `... unity-recovery.ps1 wait -Owner "<owner>" -Turn`, then call `TryAcquire` again within
 the time to take a called turn (2 minutes by default). **Release it with `PlayModeLock.Release(owner)` before you end
-your turn or ask the user anything.** Leave the line with `PlayModeLock.LeaveQueue(owner)`. Never reorder the line:
-`MoveInQueue` is for people.
+your turn or ask the user anything.** Leave the line with `PlayModeLock.LeaveQueue(owner)`.
 
 ## Tests
 
@@ -159,8 +187,10 @@ if (!saved)
    (`Assets/Prefabs/Enemy*.prefab`, `Assets/**/*.shader`). Write it from your shell or file tool, so the edit guard
    learns which session you are. Touch or rewrite it at least every 20 minutes while you edit.
 2. Write **every** file of the change. A half-written change breaks the compile for everyone.
-3. **Refresh once**: `SharedRefresh.TryRefresh(owner)`, never `AssetDatabase.Refresh()`. It runs now or waits its turn
-   (others editing, play mode on, the lock busy).
+3. **Refresh once**: `SharedRefresh.TryRefresh(owner, purpose, priority, priorityReason)`, never `AssetDatabase.Refresh()`.
+   It runs now or waits its turn in the line. Deleting your claim with changed scripts not loaded yet asks for it too.
+   Nothing else loads scripts: a RunCommand runs against the ones that are loaded, and its answer names those that aren't.
+   Don't use Unity's `GetConsoleLogs` tool, which refreshes out of turn: read `Logs/Editor.log`.
 4. **Wait**: `until grep -q '^done' Temp/SharedRefresh.state; do sleep 3; done; cat Temp/CompileStatus.state`.
 5. `ok`: delete your claim. `failed: <owners>`: `Temp/CompileStatus.json` lists each error with its file and owner. Fix
    yours first. For another session's, wait for `ok` or message that session, and don't edit their files.
@@ -219,7 +249,8 @@ $R status
 - `crashed` with `recover: off`: tell the user once and wait.
 - `crashed` with `recover: on`: `$R claim -Owner "<owner>"`. Exit 1: another session has it, so wait. Exit 0: it's
   yours. `$R collect`, read `evidence.md`, write the cause in `diagnosis.md`, tell the session whose work caused it,
-  settle the Bug Reporter (below), fix it, `$R relaunch`, wait for `running`, check the compile, then
+  settle the Bug Reporter (below), fix it, `$R relaunch` (it keeps Unity's scene backups in the crash folder; tell the user if a scene may have had unsaved
+  changes), wait for `running`, check the compile, then
   `$R release -Owner "<owner>" -Outcome "<one line>"`. Touch the claim (`$R touch`) every 10 minutes while you work.
 
 ### Unity's Bug Reporter after a crash

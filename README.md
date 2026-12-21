@@ -2,24 +2,24 @@
 <p align="center">
   <a href="https://unity.com/releases/editor/archive"><img src="https://img.shields.io/badge/unity-6000.5%20or%20later-green.svg" alt="Unity 6000.5 or later"></a>
   <a href="./LICENSE.md"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
-  <a href="./package.json"><img src="https://img.shields.io/badge/version-1.0.1-blue" alt="version"></a>
+  <a href="./package.json"><img src="https://img.shields.io/badge/version-1.0.2-blue" alt="version"></a>
 </p>
 <p align="center">
   <strong>Agent Coordination</strong> lets several AI agent sessions and people share one open Unity Editor at the same time, without stepping on each other's play mode, compiles or scenes.
 </p><br>
 
 <p align="center">
-  <img src="Documentation~/Images/toolbar-pills.png" width="434" alt="The toolbar pill for Claude, Gemini, OpenAI, Cursor and GitHub Copilot sessions">
+  <img src="Documentation~/Images/toolbar-pills.png" width="434" alt="The toolbar pill: Claude, Gemini, Codex, Cursor and GitHub Copilot sessions playing, and in purple, sessions compiling, importing and editing">
 </p>
 <p align="center">
-  <img src="Documentation~/Images/play-mode-queue.png" width="434" alt="The Play Mode Queue window: one session playing, four waiting">
+  <img src="Documentation~/Images/play-mode-queue.png" width="434" alt="The Play Mode Queue window: one session playing, the others waiting by priority">
 </p><br>
 
 # Features
-- **One play session at a time**, with a first-come line that every agent and person shares
+- **One play session at a time**, with one line for runs, tests and recompiles that every agent and person shares, **by priority**
 - Runs that **start by themselves** on their turn and end themselves before their lock runs out
-- A **Play Mode Queue** window, and a toolbar pill showing which AI is playing and why
-- People stay in charge: **Stop** or **Take over** any agent's run, and drag the line to reorder it
+- A **Play Mode Queue** window, and a toolbar pill showing what is going on and whose it is
+- People stay in charge: **Stop** or **Take over** any agent's run, and drag a block to change its priority
 - **Shared refreshes** that wait until nobody is mid-edit, with compile errors traced to the session that claimed the file
 - Play mode waits for scripts to **settle** and for compile errors to be fixed, so nobody's half-written change breaks a run
 - **Crash recovery**: the first agent to notice works out the cause, tells whoever caused it, fixes it and starts the Editor again

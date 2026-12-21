@@ -42,8 +42,12 @@ namespace AgentCoordination
                         Write("claim.stale", pair.Key, pair.Value.Entries);
                 }
                 foreach (var pair in before)
-                    if (!after.ContainsKey(pair.Key))
-                        Write("claim.removed", pair.Key, pair.Value.Entries);
+                {
+                    if (after.ContainsKey(pair.Key))
+                        continue;
+                    Write("claim.removed", pair.Key, pair.Value.Entries);
+                    PlayModeLock.AskForFinishedScripts(pair.Key, pair.Value.Entries.Split(new[] { ", " }, StringSplitOptions.RemoveEmptyEntries));
+                }
             }
 
             var lines = new List<string>();

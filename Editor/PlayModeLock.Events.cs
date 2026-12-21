@@ -26,14 +26,15 @@ namespace AgentCoordination
             var was = before.Holder ?? new Holder();
             var now = next.Holder ?? new Holder();
 
-            bool isSameHolder = string.Equals(was.Owner, now.Owner, StringComparison.Ordinal);
+            bool isSameHolder = string.Equals(was.Owner, now.Owner, StringComparison.Ordinal)
+                && string.Equals(was.Purpose, now.Purpose, StringComparison.Ordinal);
             if (!string.IsNullOrEmpty(was.Owner) && (!isSameHolder || (!was.IsReserved && now.IsReserved)))
             {
                 if (was.IsByHand)
                     EventLog.Write("play.person.ended", string.Empty);
                 else if (was.IsReserved)
                 {
-                    if (!InLine(next, was.Owner))
+                    if (WaitingLine.Find(next.Queue, was.Owner, was.Purpose) == null)
                         EventLog.Write("lock.turn.missed", was.Owner, "didn't take its turn in time");
                 }
                 else
@@ -49,30 +50,28 @@ namespace AgentCoordination
                     EventLog.Write(now.IsTestRun ? "lock.taken.tests" : "lock.taken", now.Owner, now.Purpose);
             }
 
-            var beforeLine = Owners(before.Queue);
-            var afterLine = Owners(next.Queue);
+            // A session can have several things in line: told apart by owner and purpose.
+            var beforeLine = before.Queue ?? new List<Waiter>();
+            var afterLine = next.Queue ?? new List<Waiter>();
             for (int i = 0; i < afterLine.Count; i++)
-                if (!beforeLine.Contains(afterLine[i]))
-                    EventLog.Write("queue.joined", afterLine[i], $"place {i + 1}: {next.Queue[i].Purpose}");
-            foreach (string owner in beforeLine)
-                if (!afterLine.Contains(owner) && owner != now.Owner)
-                    EventLog.Write("queue.left", owner);
-            var kept = beforeLine.FindAll(afterLine.Contains);
-            var keptAfter = afterLine.FindAll(beforeLine.Contains);
+            {
+                var joined = afterLine[i];
+                if (WaitingLine.Find(beforeLine, joined.Owner, joined.Purpose) != null)
+                    continue;
+                string reason = string.IsNullOrEmpty(joined.PriorityReason) ? string.Empty : $" ({joined.PriorityReason})";
+                EventLog.Write("queue.joined", joined.Owner, $"{joined.Priority}, place {i + 1}: {joined.Purpose}{reason}");
+            }
+            // A refresh leaves the line to start: SharedRefresh says so.
+            foreach (var left in beforeLine)
+                if (left.Kind != TurnKind.Refresh && !left.Is(now.Owner, now.Purpose) && WaitingLine.Find(afterLine, left.Owner, left.Purpose) == null)
+                    EventLog.Write("queue.left", left.Owner, left.Purpose);
+            var kept = Names(beforeLine.FindAll(w => WaitingLine.Find(afterLine, w.Owner, w.Purpose) != null));
+            var keptAfter = Names(afterLine.FindAll(w => WaitingLine.Find(beforeLine, w.Owner, w.Purpose) != null));
             if (kept.Count > 1 && !kept.SequenceEqualTo(keptAfter))
                 EventLog.Write("queue.reordered", string.Empty, string.Join(", ", keptAfter));
         }
 
-        static bool InLine(State state, string owner) => state.Queue != null && state.Queue.Exists(w => w.Owner == owner);
-
-        static List<string> Owners(List<Waiter> queue)
-        {
-            var owners = new List<string>();
-            if (queue != null)
-                foreach (var waiter in queue)
-                    owners.Add(waiter.Owner);
-            return owners;
-        }
+        static List<string> Names(List<Waiter> line) => line.ConvertAll(w => $"{w.Owner} ({w.Purpose})");
 
         static bool SequenceEqualTo(this List<string> a, List<string> b)
         {

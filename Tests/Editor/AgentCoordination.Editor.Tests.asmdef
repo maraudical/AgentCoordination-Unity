@@ -4,7 +4,8 @@
     "references": [
         "GUID:4945f211941849819f705667bbe84129",
         "GUID:27619889b8ba8c24980f49ee34dbb44a",
-        "GUID:0acc523941302664db1f4e527237feb3"
+        "GUID:0acc523941302664db1f4e527237feb3",
+        "GUID:2aae799fca8f4493ca5058f7a1210dd1"
     ],
     "includePlatforms": [
         "Editor"
@@ -19,6 +20,12 @@
     "defineConstraints": [
         "UNITY_INCLUDE_TESTS"
     ],
-    "versionDefines": [],
+    "versionDefines": [
+        {
+            "name": "com.unity.ai.assistant",
+            "expression": "",
+            "define": "AGENT_COORDINATION_AI_ASSISTANT"
+        }
+    ],
     "noEngineReferences": false
 }

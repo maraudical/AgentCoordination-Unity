@@ -10,8 +10,8 @@ namespace AgentCoordination.Tests
         [TestCase("claude-code", "Claude")]
         [TestCase("Claude Desktop", "Claude")]
         [TestCase("MyClaudeRun", "Claude")]
-        [TestCase("Codex", "OpenAI")]
-        [TestCase("GPT-5", "OpenAI")]
+        [TestCase("Codex", "Codex")]
+        [TestCase("GPT-5", "Codex")]
         [TestCase("gemini", "Gemini")]
         [TestCase("Gemini CLI", "Gemini")]
         [TestCase("VSCode GitHub Copilot", "GitHub Copilot")]
@@ -20,8 +20,8 @@ namespace AgentCoordination.Tests
         [TestCase("xAI Grok", "Grok")]
         [TestCase("xAI", "Grok")]
         [TestCase("DeepSeek", "DeepSeek")]
-        [TestCase("OpenAI", "OpenAI")]
-        [TestCase("ChatGPT", "OpenAI")]
+        [TestCase("OpenAI", "Codex")]
+        [TestCase("ChatGPT", "Codex")]
         [TestCase("Windsurf", "Windsurf")]
         public void AgentNamesMatchTheirAI(string name, string expected)
         {

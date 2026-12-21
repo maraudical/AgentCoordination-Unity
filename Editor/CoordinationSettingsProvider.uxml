@@ -86,6 +86,11 @@
                     <ui:Label text="min" class="coordination-settings__unit" />
                 </ui:VisualElement>
                 <ui:VisualElement class="coordination-settings__row">
+                    <ui:Label text="Waiting raises priority after" tooltip="How long something waits in line before it goes up one priority level (never to P0), so nothing waits for ever behind more urgent work. 0: never." class="coordination-settings__label" />
+                    <ui:FloatField name="priorityRaiseField" class="coordination-settings__number" />
+                    <ui:Label text="min" class="coordination-settings__unit" />
+                </ui:VisualElement>
+                <ui:VisualElement class="coordination-settings__row">
                     <ui:Label text="Edit claim lifetime" tooltip="How long an edit claim (Temp/EditClaims) holds others' refreshes back after it was last written." class="coordination-settings__label" />
                     <ui:FloatField name="editClaimLifetimeField" class="coordination-settings__number" />
                     <ui:Label text="min" class="coordination-settings__unit" />

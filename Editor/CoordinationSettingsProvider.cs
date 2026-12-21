@@ -196,6 +196,7 @@ namespace AgentCoordination
             BindNumber(root, "lockTimeoutField", CoordinationSettings.LockTimeoutSeconds / 60f, v => CoordinationSettings.LockTimeoutSeconds = v * 60f);
             BindNumber(root, "testTimeoutField", CoordinationSettings.TestTimeoutSeconds / 60f, v => CoordinationSettings.TestTimeoutSeconds = v * 60f);
             BindNumber(root, "turnGraceField", CoordinationSettings.TurnGraceSeconds, v => CoordinationSettings.TurnGraceSeconds = v);
+            BindNumber(root, "priorityRaiseField", CoordinationSettings.PriorityRaiseMinutes, v => CoordinationSettings.PriorityRaiseMinutes = v);
             BindNumber(root, "queueTimeoutField", CoordinationSettings.QueueTimeoutSeconds / 60f, v => CoordinationSettings.QueueTimeoutSeconds = v * 60f);
             BindNumber(root, "editClaimLifetimeField", CoordinationSettings.EditClaimLifetimeMinutes, v => CoordinationSettings.EditClaimLifetimeMinutes = v);
             BindNumber(root, "recoveryClaimLifetimeField", CoordinationSettings.RecoveryClaimLifetimeMinutes, v => CoordinationSettings.RecoveryClaimLifetimeMinutes = v);

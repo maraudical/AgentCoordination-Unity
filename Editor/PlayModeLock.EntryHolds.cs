@@ -8,10 +8,10 @@ using UnityEngine;
 namespace AgentCoordination
 {
     // What has to be settled before play mode (or a test run) can start without something stopping it.
-    // - Unity refreshes the asset database every time play mode starts, Auto Refresh or not. Scripts changed on disk
-    //   since the last import are compiled right then: another session's half-written change breaks the compile for
-    //   everyone, and the script reload that follows a good compile cuts off the run that was starting. So scripts
-    //   waiting on disk are taken in first, through SharedRefresh, which waits until nobody is still editing.
+    // - Unity refreshes the asset database every time play mode starts, Auto Refresh or not (DisallowAutoRefresh doesn't
+    //   stop it either), and would compile scripts changed on disk right then: another session's half-written change breaks
+    //   the compile for everyone, and the script reload after a good one cuts off the run that was starting. So a refresh
+    //   goes first, asked for on the run's behalf when nobody has (TryAskForScripts), once nobody is still editing.
     // - Play mode can't start while scripts don't compile, so a turn waits for the fix rather than being lost.
     // - Unsaved scenes stop the whole Editor on Unity's save dialog.
     // A called turn is held open while any of these holds (see Watch), and the queued run or test run starts by itself
@@ -26,6 +26,7 @@ namespace AgentCoordination
 
         const double k_PendingCheckSeconds = 2;
         const string k_QueuedRunOwnersKey = "AgentCoordination.PlayModeLock.QueuedRunOwners";
+        const string k_PendingOwnersKey = "AgentCoordination.PlayModeLock.PendingOwners";
         const string k_HoldReasonKey = "AgentCoordination.PlayModeLock.HoldReason";
         const int k_PendingNamesShown = 3;
 
@@ -35,25 +36,32 @@ namespace AgentCoordination
 
         /// <summary>
         /// True when play mode, or a test run, can't start cleanly yet, saying why in <paramref name="why"/>: a scene has
-        /// unsaved changes, scripts don't compile, Unity is compiling or importing, or scripts changed on disk haven't been
-        /// imported (entering play mode would compile them). The lock isn't given out until it's settled; a called turn
-        /// waits, and a queued run starts by itself afterwards.
+        /// unsaved changes, scripts don't compile, Unity is compiling or importing, or scripts changed on disk and haven't
+        /// been imported. The lock isn't given out until it's settled; a called turn waits, and a queued run starts by
+        /// itself afterwards. Name <paramref name="owner"/> to count a refresh of its own still in line.
         /// </summary>
-        public static bool IsEntryHeldBack(out string why)
+        public static bool IsEntryHeldBack(out string why, string owner = null) => IsEntryHeldBack(Load(), owner, out why);
+
+        static bool IsEntryHeldBack(State state, string owner, out string why)
         {
             if (HasUnsavedScenes(out string unsaved))
                 why = $"{unsaved} {k_UnsavedAdvice}";
             else if (EditorApplication.isCompiling || EditorApplication.isUpdating || SharedRefresh.IsRefreshing)
                 why = "scripts are being imported or compiled; play mode starts once that's done";
-            else if (HasPendingScriptChanges(out string pending))
-                why = $"scripts changed on disk haven't been imported ({pending}); play mode would compile them as it starts, " +
-                      "so a refresh goes first, once nobody is still editing";
+            else if (NeedsImportFirst(state, owner, out string pending))
+                why = pending == null
+                    ? "its own refresh, still in line, goes first"
+                    : $"scripts changed on disk haven't been imported ({pending}), so a refresh goes first, once nobody is still editing";
             else if (CompileStatus.HasFailed)
                 why = $"scripts don't compile (see {CompileStatus.ReportPath}); play mode waits for the fix and then starts by itself";
             else
                 why = null;
             return why != null;
         }
+
+        // Whether an owner's run has to wait for a refresh: its own is in line, or any script changed on disk.
+        static bool NeedsImportFirst(State state, string owner, out string scripts) =>
+            HasPendingScriptChanges(out scripts) || (owner != null && HasRefreshWaiting(state, owner));
 
         /// <summary>
         /// True when a script (<c>.cs</c>, <c>.asmdef</c>, <c>.asmref</c>) in Assets or an embedded package changed on disk
@@ -69,10 +77,20 @@ namespace AgentCoordination
                 var changed = ChangedScripts(ImportClock.LastImportUtc, ".");
                 s_HasPendingScripts = changed.Count > 0;
                 s_PendingScripts = Describe(changed);
+                if (changed.Count > 0)
+                    SessionState.SetString(k_PendingOwnersKey, string.Join("\n", changed.Select(CompileStatus.ClaimantOf).Where(o => o != null).Distinct()));
             }
             scripts = s_HasPendingScripts ? s_PendingScripts : null;
             return s_HasPendingScripts;
         }
+
+        // Whose scripts were last found changed on disk: the ones a compile is for, once it starts. Kept across the script
+        // reload it ends in, until it's over (ForgetPendingOwners). Empty when nobody claims them.
+        static string[] PendingOwners =>
+            SessionState.GetString(k_PendingOwnersKey, string.Empty).Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries);
+
+        /// <summary>The compile is over: the next one is for other scripts.</summary>
+        internal static void ForgetPendingOwners() => SessionState.EraseString(k_PendingOwnersKey);
 
         /// <summary>Looks at the scripts on disk again at the next check, rather than trusting the last look.</summary>
         public static void CheckScriptsSoon() => s_NextPendingCheck = 0;
@@ -149,59 +167,42 @@ namespace AgentCoordination
             return string.Join("; ", names) + more;
         }
 
-        // Called (or first in line for a free lock) but held back: says why once, and when it's scripts waiting on disk,
-        // asks for the refresh on behalf of everyone waiting to play. Asking to play says a session's edits are done, so
-        // its own edit claim mustn't hold the refresh back (it would wait behind itself until the claim ran out); the
-        // refresh then runs as soon as nobody else is still editing.
+        // Called but held back: says why, once. Nothing when it can start.
         static void NoteHold(State state, string why)
         {
-            string waiting = state.IsHeld ? state.Holder.Owner : state.Queue.Count > 0 ? state.Queue[0].Owner : null;
-            if (waiting == null)
+            why ??= string.Empty;
+            if (SessionState.GetString(k_HoldReasonKey, string.Empty) == why)
                 return;
-            if (SessionState.GetString(k_HoldReasonKey, string.Empty) != why)
-            {
-                SessionState.SetString(k_HoldReasonKey, why);
-                Debug.Log($"{k_Marker} '{waiting}' waits to start: {why}.");
-            }
-            if (!s_HasPendingScripts || SharedRefresh.IsRefreshing)
-                return;
-            var line = SharedRefresh.Line;
-            var asking = new List<string>();
-            if (state.IsHeld && state.Holder.IsReserved)
-                asking.Add(state.Holder.Owner);
-            foreach (var waiter in state.Queue)
-                asking.Add(waiter.Owner);
-            foreach (string owner in asking)
-            {
-                // A refresh that starts takes in everything on disk: nobody else needs to ask.
-                if (SharedRefresh.IsRefreshing)
-                    break;
-                if (!line.Contains(owner))
-                    SharedRefresh.TryRefresh(owner);
-            }
+            SessionState.SetString(k_HoldReasonKey, why);
+            if (why.Length > 0)
+                Debug.Log($"{k_Marker} '{state.Holder.Owner}' waits to start: {why}.");
         }
 
-        static void ForgetHold() => SessionState.EraseString(k_HoldReasonKey);
+        [Serializable]
+        sealed class QueuedRunList
+        {
+            public List<Waiter> Items = new();
+        }
 
-        // Queued runs are code (a delegate), which a script reload wipes. Their owners are kept in SessionState so the
-        // ones a reload dropped can be told to call TryRun again; their place in line is kept.
-        static void NoteQueuedRuns() => SessionState.SetString(k_QueuedRunOwnersKey, string.Join("\n", s_QueuedRuns.Keys));
+        // Queued runs are code (a delegate), which a script reload wipes. Which they were is kept in SessionState, so the
+        // sessions whose runs a reload dropped can be told to call TryRun again; their places in line are kept.
+        static void NoteQueuedRuns() => SessionState.SetString(k_QueuedRunOwnersKey,
+            JsonUtility.ToJson(new QueuedRunList { Items = s_QueuedRuns.Values.Select(r => r.Turn).ToList() }));
 
         static void TellDroppedRuns()
         {
-            string owners = SessionState.GetString(k_QueuedRunOwnersKey, string.Empty);
-            if (owners.Length == 0)
+            string json = SessionState.GetString(k_QueuedRunOwnersKey, string.Empty);
+            if (!json.StartsWith("{"))
                 return;
             var state = Load();
-            foreach (string owner in owners.Split('\n'))
+            var dropped = JsonUtility.FromJson<QueuedRunList>(json).Items.FindAll(w =>
+                !s_QueuedRuns.ContainsKey((w.Owner, w.Purpose))
+                && (WaitingLine.Find(state.Queue, w.Owner, w.Purpose) != null || (state.IsHeld && state.Holder.Place.Is(w.Owner, w.Purpose))));
+            foreach (var runs in dropped.GroupBy(w => w.Owner))
             {
-                if (owner.Length == 0 || s_QueuedRuns.ContainsKey(owner))
-                    continue;
-                bool isInLine = state.Queue.Exists(w => w.Owner == owner) || (state.IsHeld && state.Holder.Owner == owner);
-                if (!isInLine)
-                    continue;
-                WriteNotice(owner, RequeueNotice,
-                    $"A script reload dropped your queued run before it started (its code is gone). You keep your place in line: call TryRun again now, and it starts by itself on your turn.");
+                string which = string.Join(", ", runs.Select(w => $"'{w.Purpose}'"));
+                WriteNotice(runs.Key, RequeueNotice,
+                    $"A script reload dropped what you had queued before it started ({which}): the code is gone. Each keeps its place in line: call TryRun again now with the same purpose, and it starts by itself on its turn.");
             }
             NoteQueuedRuns();
         }

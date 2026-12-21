@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -134,6 +135,21 @@ namespace AgentCoordination
                 if (claim.Covers(path) && (found == null || (found.IsStale && !claim.IsStale)))
                     found = claim;
             return found?.Owner;
+        }
+
+        /// <summary>When the last of <paramref name="owners"/>' fresh claims goes stale, or null when they have none.</summary>
+        internal static DateTime? ExpiryOf(IReadOnlyCollection<string> owners) => ExpiryOf(Read(), owners, LifetimeMinutes);
+
+        internal static DateTime? ExpiryOf(List<Claim> claims, IReadOnlyCollection<string> owners, double lifetimeMinutes)
+        {
+            DateTime? last = null;
+            foreach (var claim in claims)
+            {
+                var expires = claim.WrittenUtc.AddMinutes(lifetimeMinutes);
+                if (!claim.IsStale && owners.Contains(claim.Owner) && (last == null || expires > last))
+                    last = expires;
+            }
+            return last;
         }
 
         /// <summary>The owners whose claims are fresh.</summary>

@@ -33,6 +33,13 @@
     background-color: rgba(60, 180, 90, 0.16);
 }
 
+/* Ahead of the line for something other than playing or testing: compiling, editing, saving and so on. */
+.play-mode-queue__block--waiting {
+    border-color: rgb(165, 110, 240);
+    background-color: rgba(165, 110, 240, 0.18);
+}
+
+/* Called to take its turn. */
 .play-mode-queue__block--called {
     border-color: rgb(225, 160, 30);
     background-color: rgba(255, 190, 60, 0.16);
@@ -53,6 +60,14 @@
        corners. */
     border-top-left-radius: 5px;
     border-top-right-radius: 5px;
+}
+
+/* What's being done, or waited for. */
+.play-mode-queue__action-icon {
+    width: 14px;
+    height: 14px;
+    margin-right: 6px;
+    flex-shrink: 0;
 }
 
 /* Each half: its name on the left, its number on the right, so a changing number never moves the words. */

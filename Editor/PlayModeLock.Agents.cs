@@ -78,7 +78,7 @@ namespace AgentCoordination
             new Agent("Cline", "cline", "cline"),
             new Agent("Unity AI", "unity", "unity ai", "unityai", "unity assistant"),
             new Agent("Claude", "claude", "claude", "anthropic"),
-            new Agent("OpenAI", "openai", "openai", "chatgpt", "codex", "gpt"),
+            new Agent("Codex", "openai", "codex", "openai", "chatgpt", "gpt"),
             new Agent("Gemini", "gemini", "gemini"),
             new Agent("Grok", "grok", "grok", "xai"),
             new Agent("DeepSeek", "deepseek", "deepseek"),
@@ -104,7 +104,7 @@ namespace AgentCoordination
         {
             if (string.IsNullOrWhiteSpace(name))
                 return null;
-            // Split at camel case for "MyClaudeRun", and not for a name written in camel case itself ("DeepSeek", "OpenAI").
+            // Split at camel case for "MyClaudeRun", and not for a name written in camel case itself ("DeepSeek", "ChatGPT").
             string words = Words(name, shouldSplitCamelCase: true);
             string wholeWords = Words(name, shouldSplitCamelCase: false);
             foreach (var agent in KnownAgents)

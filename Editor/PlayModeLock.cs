@@ -11,19 +11,21 @@ using UnityEngine.SceneManagement;
 namespace AgentCoordination
 {
     /// <summary>
-    /// One play session at a time for everyone driving this Editor, people and agent sessions, with a first-come queue.
+    /// One play session at a time for everyone driving this Editor, people and agent sessions, with a line by priority.
     /// A test takes the lock before entering play mode and it is let go when play mode ends, so nobody can enter play
     /// mode, step frames or leave play mode in the middle of someone else's run. A person pressing Play takes a turn the
     /// same way: everyone else waits in line, and the next is called when they stop.
     /// </summary>
     /// <remarks>
-    /// <para>Queue: when the lock is busy, <see cref="TryAcquire"/> puts the caller in line. When play mode ends, the
-    /// lock is reserved for the first in line for <see cref="TurnGraceSeconds"/>, so nobody jumps ahead; if they don't
-    /// take it in time they lose their place and the next is called. Whose turn it is goes in <see cref="TurnFilePath"/>
+    /// <para>Line: when the lock is busy, <see cref="TryAcquire"/> puts the caller in line, by <see cref="TurnPriority"/> and
+    /// first come, first served within one. Recompiles (<see cref="SharedRefresh"/>) wait in the same line, and a session
+    /// can have several things in it, each with its own purpose. Once the lock is free it's reserved for the first in line
+    /// that can go for <see cref="TurnGraceSeconds"/>; if they don't take it in time they lose their place and the next is
+    /// called. Whose turn it is goes in <see cref="TurnFilePath"/>
     /// (just the name, empty when free): an agent waits for its turn with a background shell loop on that file, e.g.
     /// <c>until grep -qx "My Session" Temp/PlayModeLock.turn; do sleep 2; done</c>, and is woken when it exits.</para>
     /// <para><see cref="TryRun"/> wraps the usual test shape (take the lock, enter play mode, tick each frame, stepping the
-    /// Editor while its window is unfocused, leave play mode, let go). Started while the lock is busy, it waits in line
+    /// Editor if it stands still while its window is unfocused, leave play mode, let go). Started while the lock is busy, it waits in line
     /// and starts by itself when its turn comes; the caller only waits for its result.</para>
     /// <para><see cref="TryRunTests"/> does the same for the Test Runner (edit and play mode): it holds the lock from the
     /// first test to the last, play mode ending inside a play-mode run included, puts back the scenes that were open,
@@ -32,7 +34,7 @@ namespace AgentCoordination
     /// <para>The state lives in <c>Temp/</c>, so it survives script reloads and the statics reset on entering play mode,
     /// and Unity clears it on quit. A queued <see cref="TryRun"/> is held in memory and lost on a script reload; its place
     /// then lapses after the grace time. A lock nobody let go lapses at its time limit.</para>
-    /// <para>While an AI holds the lock in play mode, the main toolbar shows "&lt;AI&gt; - &lt;session&gt;" with the AI's
+    /// <para>While an AI holds the lock in play mode, the main toolbar shows "Playing - &lt;session&gt;" with the AI's
     /// icon (see <see cref="AgentOf"/>), and nothing otherwise. Clicking it, or the Stop button, lets a person stop the
     /// agent's run or take play mode over from it; the agent is told through its notice file (see
     /// <see cref="NoticeFolder"/>).</para>
@@ -46,6 +48,8 @@ namespace AgentCoordination
         {
             public string Owner;
             public string Purpose;
+            /// <summary>The place in line it came from, to go back to when it can't start or a person takes over.</summary>
+            public Waiter Place = new Waiter();
             public long AcquiredUtcTicks;
             public long ExpiresUtcTicks;
             /// <summary>True while it's this owner's turn but they haven't taken the lock yet.</summary>
@@ -72,16 +76,6 @@ namespace AgentCoordination
                     ? $"'{Owner}' ({Purpose}), called to take its turn, {left:F0} s left to take it"
                     : $"'{Owner}' ({Purpose}){(IsTestRun ? ", running tests" : "")}, held {(DateTime.UtcNow - Acquired).TotalSeconds:F0} s, lapses in {left:F0} s";
             }
-        }
-
-        /// <summary>Someone waiting in line.</summary>
-        [Serializable]
-        public sealed class Waiter
-        {
-            public string Owner;
-            public string Purpose;
-            public long QueuedUtcTicks;
-            public long ExpiresUtcTicks;
         }
 
         [Serializable]
@@ -115,7 +109,7 @@ namespace AgentCoordination
         const string k_Marker = "[PlayModeLock]";
 
         static ActiveRun s_Run;
-        static readonly Dictionary<string, ActiveRun> s_QueuedRuns = new Dictionary<string, ActiveRun>();
+        static readonly Dictionary<(string Owner, string Purpose), ActiveRun> s_QueuedRuns = new();
         static double s_NextWatch;
 
         /// <summary>The current holder (or the owner called to take its turn), or null when the lock is free.</summary>
@@ -128,7 +122,7 @@ namespace AgentCoordination
             }
         }
 
-        /// <summary>Who is waiting, first in line first.</summary>
+        /// <summary>Everything waiting in line, the next to go first. A session can be in it more than once.</summary>
         public static IReadOnlyList<Waiter> Queue => Load().Queue;
 
         /// <summary>True when <paramref name="owner"/> holds the lock (not just called to take it).</summary>
@@ -142,46 +136,72 @@ namespace AgentCoordination
         /// the owner in line (or keeps their place). Taking it again as the same owner renews it.
         /// </summary>
         /// <param name="owner">Your session's own name (as its title shows it), not what the run is for: the toolbar shows it.</param>
-        /// <param name="purpose">What the run is for.</param>
+        /// <param name="purpose">What you'll do with it.</param>
         /// <param name="agent">Your AI's name ("Claude", "Gemini", "Codex", "Cursor"...): the toolbar shows it with its
         /// icon. Left out, it is worked out from the call where it can be (see <see cref="DetectCallingAgent"/>).</param>
+        /// <param name="priority">How urgent it is (see <see cref="TurnPriority"/>). Always say; left out, it's P2.</param>
+        /// <param name="priorityReason">Why, in a few words. P0 needs it.</param>
         public static bool TryAcquire(string owner, string purpose, out string blocker,
-            float timeoutSeconds = DefaultTimeoutSeconds, bool shouldJoinQueue = true, string agent = null)
+            float timeoutSeconds = DefaultTimeoutSeconds, bool shouldJoinQueue = true, string agent = null,
+            TurnPriority? priority = null, string priorityReason = null)
         {
             if (string.IsNullOrWhiteSpace(owner))
                 throw new ArgumentException("Name who is taking the play-mode lock.", nameof(owner));
             NoteAgent(owner, agent);
+            var turn = NewTurn(owner, purpose, TurnKind.ByHand, priority, priorityReason);
+            if (shouldJoinQueue && !IsHeldBy(owner))
+                AskForOwnScripts(turn);
+            return TryAcquire(turn, out blocker, timeoutSeconds, shouldJoinQueue);
+        }
 
+        static bool TryAcquire(Waiter turn, out string blocker, float timeoutSeconds, bool shouldJoinQueue)
+        {
             var state = Load();
-            bool isOwnTurn = state.IsHeld && state.Holder.Owner == owner && state.Holder.IsReserved;
-            if (isOwnTurn && EditorApplication.isPlayingOrWillChangePlaymode)
-            {
-                // Called, but a person pressed Play: the turn goes back to the front of the line until they stop.
-                blocker = "it's this owner's turn, but a person is playing by hand; it stays first in line and is called again when they stop";
-                return false;
-            }
-            if (isOwnTurn && IsEntryHeldBack(out string held))
-            {
-                // Called, but play mode can't start cleanly yet: the turn is kept until it can (see Watch).
-                blocker = $"it's this owner's turn, but {held}; the turn is held open until then";
-                return false;
-            }
+            string owner = turn.Owner;
+            string held;
+            bool isHolder = state.IsHeld && state.Holder.Owner == owner;
+            // A turn called with nothing here to start by itself may be taken with its purpose worded differently.
+            bool isOwnTurn = isHolder && state.Holder.IsReserved
+                && (state.Holder.Purpose == turn.Purpose || !HasCode(state.Holder.Place));
+            bool isRenewing = isHolder && !state.Holder.IsReserved && !state.Holder.IsTestRun && s_Run == null
+                && state.Holder.Place.Kind == TurnKind.ByHand;
+            var own = WaitingLine.Find(state.Queue, owner, turn.Purpose);
+
             string reason = null;
-            if (state.IsHeld && state.Holder.Owner != owner)
+            if (isOwnTurn)
+            {
+                // Called, but it can't start yet: the turn is kept until it can (see Watch).
+                if (EditorApplication.isPlayingOrWillChangePlaymode)
+                    blocker = "it's this owner's turn, but a person is playing by hand; it stays first in line and is called again when they stop";
+                else if (IsEntryHeldBack(state, owner, out held))
+                    blocker = $"it's this owner's turn, but {held}; the turn is held open until then";
+                else
+                    blocker = IsPlayHeld ? k_HeldPlayFirst : null;
+                if (blocker != null)
+                    return false;
+            }
+            else if (state.IsHeld && !isRenewing)
                 reason = state.Holder.ToString();
-            else if (!state.IsHeld && state.Queue.Count > 0 && state.Queue[0].Owner != owner)
-                reason = $"'{state.Queue[0].Owner}' is ahead in line";
-            else if (!state.IsHeld && EditorApplication.isPlayingOrWillChangePlaymode)
-                reason = "a person is playing by hand; the line moves on by itself when they stop";
-            else if (!state.IsHeld && IsEntryHeldBack(out held))
-                reason = held;
+            else if (!state.IsHeld)
+            {
+                // The first in line that isn't less urgent: itself, when nobody is ahead.
+                var ahead = state.Queue.Find(w => w == own || w.Priority <= (own ?? turn).Priority);
+                if (ahead != null && ahead != own)
+                    reason = $"'{ahead.Owner}' is ahead in line ({ahead.Priority}, {ahead.Purpose})";
+                else if (EditorApplication.isPlayingOrWillChangePlaymode)
+                    reason = "a person is playing by hand; the line moves on by itself when they stop";
+                else if (IsEntryHeldBack(state, owner, out held))
+                    reason = held;
+                else if (IsPlayHeld)
+                    reason = k_HeldPlayFirst;
+            }
 
             if (reason != null)
             {
                 if (shouldJoinQueue)
                 {
-                    int place = Enqueue(state, owner, purpose);
-                    reason += $"; '{owner}' is number {place} in line (wait for its name in {TurnFilePath}; nothing else to do meanwhile)";
+                    int number = Join(state, turn);
+                    reason += $"; '{owner}' is number {number} in line (wait for its name in {TurnFilePath}; nothing else to do meanwhile)";
                     Save(state);
                 }
                 blocker = reason;
@@ -189,15 +209,18 @@ namespace AgentCoordination
             }
 
             var now = DateTime.UtcNow;
-            bool isRenewing = state.IsHeld && !state.Holder.IsReserved;
+            var place = isOwnTurn ? state.Holder.Place : own ?? turn;
+            place.Purpose = turn.Purpose;
+            place.Kind = turn.Kind;
             state.Holder = new Holder
             {
                 Owner = owner,
-                Purpose = purpose ?? string.Empty,
+                Purpose = turn.Purpose,
+                Place = place,
                 AcquiredUtcTicks = isRenewing ? state.Holder.AcquiredUtcTicks : now.Ticks,
                 ExpiresUtcTicks = now.AddSeconds(timeoutSeconds > 0f ? Mathf.Max(1f, timeoutSeconds) : CoordinationSettings.LockTimeoutSeconds).Ticks
             };
-            state.Queue.RemoveAll(w => w.Owner == owner);
+            state.Queue.RemoveAll(w => w.Is(owner, turn.Purpose));
             Save(state);
             // A stop or take-over notice is answered by taking the lock again.
             ClearNotice(owner);
@@ -223,49 +246,35 @@ namespace AgentCoordination
             return names.Count > 0;
         }
 
+        const string k_HeldPlayFirst = "a person pressed Play and goes first; the line moves on by itself when they stop";
         const string k_UnsavedAdvice = "(whoever made them saves them; the lock waits)";
 
-        /// <summary>Lets go of the lock if <paramref name="owner"/> holds it (or was called), and calls the next in line.</summary>
+        /// <summary>Lets go of the lock if <paramref name="owner"/> holds it (or was called); the next in line is called within a second.</summary>
         public static void Release(string owner)
         {
             var state = Load();
             if (!state.IsHeld || state.Holder.Owner != owner)
                 return;
-            CallNext(state, $"'{owner}' let go");
+            Free(state, $"'{owner}' let go");
             Save(state);
-        }
-
-        /// <summary>Takes <paramref name="owner"/> out of the line (and drops a queued <see cref="TryRun"/> of theirs).</summary>
-        public static void LeaveQueue(string owner)
-        {
-            s_QueuedRuns.Remove(owner);
-            NoteQueuedRuns();
-            DropQueuedTests(owner);
-            var state = Load();
-            if (state.Queue.RemoveAll(w => w.Owner == owner) > 0)
-                Save(state);
         }
 
         /// <summary>
-        /// Moves <paramref name="owner"/> to number <paramref name="place"/> in line (1 = next), the others keeping their
-        /// order. For a person reordering the line (the Play Mode Queue window's drag); agents leave the order alone.
-        /// Doesn't touch whoever holds the lock or has been called to take it. Returns false when they aren't in line.
+        /// Takes <paramref name="owner"/>'s entry with that <paramref name="purpose"/> out of the line (null: all of theirs),
+        /// with the queued run or tests it was for.
         /// </summary>
-        public static bool MoveInQueue(string owner, int place)
+        public static void LeaveQueue(string owner, string purpose = null)
         {
+            if (purpose != null)
+                purpose = CleanPurpose(purpose);
+            foreach (var key in new List<(string Owner, string Purpose)>(s_QueuedRuns.Keys))
+                if (key.Owner == owner && (purpose == null || key.Purpose == purpose))
+                    s_QueuedRuns.Remove(key);
+            NoteQueuedRuns();
+            DropQueuedTests(owner, purpose);
             var state = Load();
-            int from = state.Queue.FindIndex(w => w.Owner == owner);
-            if (from < 0)
-                return false;
-            int to = Mathf.Clamp(place - 1, 0, state.Queue.Count - 1);
-            if (to == from)
-                return true;
-            var waiter = state.Queue[from];
-            state.Queue.RemoveAt(from);
-            state.Queue.Insert(to, waiter);
-            Save(state);
-            Debug.Log($"{k_Marker} '{owner}' moved from number {from + 1} to number {to + 1} in line, by hand.");
-            return true;
+            if (state.Queue.RemoveAll(w => w.Owner == owner && (purpose == null || w.Purpose == purpose)) > 0)
+                Save(state);
         }
 
         /// <summary>Clears the lock whoever holds it and calls the next in line. For a stuck lock.</summary>
@@ -275,7 +284,7 @@ namespace AgentCoordination
             if (!state.IsHeld)
                 return;
             Debug.LogWarning($"{k_Marker} Cleared by hand; it was held by {state.Holder}.");
-            CallNext(state, "cleared by hand");
+            Free(state, "cleared by hand");
             Save(state);
         }
 
@@ -283,8 +292,9 @@ namespace AgentCoordination
         /// Runs a play-mode test under the lock: takes it, enters play mode, calls <paramref name="tick"/> with the frame
         /// number (1 = the first play frame) every frame until it returns true or <paramref name="maxFrames"/> pass, then
         /// leaves play mode, lets go and calls <paramref name="finished"/> (in edit mode; true when the tick finished, false
-        /// on the frame limit or when play mode ended early). One run per owner is going or queued at a time; to run
-        /// several in a row (the arms of an A/B), start the next from the previous one's <paramref name="finished"/>. When a person stops the run or takes play mode over from
+        /// on the frame limit or when play mode ended early). A session can queue
+        /// several, each with its own <paramref name="purpose"/> (the same purpose again replaces the one queued); to run
+        /// some in a set order (the arms of an A/B), start the next from the previous one's <paramref name="finished"/>. When a person stops the run or takes play mode over from
         /// it, <paramref name="finished"/> gets false (after a take-over at once, while they play) and
         /// <see cref="NoticeOf"/> says which and what to do. When the lock is busy the run waits in line and starts
         /// by itself on its turn (returns true, logging its place), or with <paramref name="shouldQueueIfBusy"/> false it
@@ -295,21 +305,29 @@ namespace AgentCoordination
         /// <param name="purpose">What the run is for.</param>
         /// <param name="agent">Your AI's name ("Claude", "Gemini", "Codex", "Cursor"...): the toolbar shows it with its
         /// icon. Left out, it is worked out from the call where it can be (see <see cref="DetectCallingAgent"/>).</param>
+        /// <param name="priority">How urgent it is (see <see cref="TurnPriority"/>). Always say; left out, it's P2.</param>
+        /// <param name="priorityReason">Why, in a few words. P0 needs it.</param>
         public static bool TryRun(string owner, string purpose, Func<int, bool> tick, int maxFrames = 600,
             Action<bool> finished = null, float timeoutSeconds = DefaultTimeoutSeconds, bool shouldQueueIfBusy = true,
-            string agent = null)
+            string agent = null, TurnPriority? priority = null, string priorityReason = null)
         {
+            if (string.IsNullOrWhiteSpace(owner))
+                throw new ArgumentException("Name who is running it.", nameof(owner));
             NoteAgent(owner, agent);
-            if (s_Run != null && s_Run.Owner == owner)
+            var turn = NewTurn(owner, purpose, TurnKind.Run, priority, priorityReason);
+            purpose = turn.Purpose;
+            if (s_Run != null && s_Run.Owner == owner && s_Run.Purpose == purpose)
             {
-                Debug.LogError($"{k_Marker} '{owner}' already has a run going.");
+                Debug.LogError($"{k_Marker} '{owner}' has '{purpose}' going already; give another run its own purpose.");
                 return false;
             }
-            var run = new ActiveRun(owner, purpose, tick, maxFrames, finished, timeoutSeconds);
+            if (shouldQueueIfBusy)
+                AskForOwnScripts(turn);
+            var run = new ActiveRun(turn, tick, maxFrames, finished, timeoutSeconds);
             string blocker;
             if (s_Run == null)
             {
-                if (TryAcquire(owner, purpose, out blocker, timeoutSeconds, shouldQueueIfBusy))
+                if (TryAcquire(turn, out blocker, timeoutSeconds, shouldQueueIfBusy))
                 {
                     Start(run);
                     return true;
@@ -322,7 +340,7 @@ namespace AgentCoordination
                 if (shouldQueueIfBusy)
                 {
                     var state = Load();
-                    Enqueue(state, owner, purpose);
+                    Join(state, turn);
                     Save(state);
                 }
             }
@@ -332,12 +350,12 @@ namespace AgentCoordination
                 Debug.LogWarning($"{k_Marker} '{owner}' can't run '{purpose}' yet: {blocker}.");
                 return false;
             }
-            s_QueuedRuns.TryGetValue(owner, out var previous);
-            s_QueuedRuns[owner] = run;
+            s_QueuedRuns.TryGetValue((owner, purpose), out var previous);
+            s_QueuedRuns[(owner, purpose)] = run;
             NoteQueuedRuns();
             if (previous != null)
             {
-                Debug.LogWarning($"{k_Marker} '{owner}' replaced its queued run '{previous.Purpose}' with '{purpose}'.");
+                Debug.LogWarning($"{k_Marker} '{owner}' queued '{purpose}' again; the new run replaces the one waiting.");
                 // Told it won't run on the next Editor tick, not from inside this call: a callback that queues again
                 // would otherwise replace (and fail) the run being queued here before this call returns. Not told when
                 // the new run reports to the same callback: the caller already knows it queued again.
@@ -379,6 +397,9 @@ namespace AgentCoordination
         public static void WatchFromLoad()
         {
             TellDroppedRuns();
+            // A compile no shared refresh started is over once its scripts load; a refresh's is once it has settled.
+            if (!SharedRefresh.IsRefreshing)
+                ForgetPendingOwners();
             EditorApplication.update -= Watch;
             EditorApplication.update += Watch;
         }
@@ -415,7 +436,7 @@ namespace AgentCoordination
             }
             else if (lockState.IsHeld && !lockState.Holder.IsReserved)
             {
-                CallNext(lockState, $"play mode ended for '{lockState.Holder.Owner}'");
+                Free(lockState, $"play mode ended for '{lockState.Holder.Owner}'");
                 Save(lockState);
             }
             // The run's finished callback only after the lock is let go: a run it starts (the next arm of an A/B, say)
@@ -424,42 +445,6 @@ namespace AgentCoordination
             if (s_Run != null)
                 FinishRun();
             s_IsStoppedByPerson = false;
-        }
-
-        // Hands the lock to the first in line (reserved for TurnGraceSeconds), or frees it.
-        static void CallNext(State state, string why)
-        {
-            state.Holder = new Holder();
-            var now = DateTime.UtcNow;
-            if (state.Queue.Count == 0)
-            {
-                Debug.Log($"{k_Marker} Free ({why}).");
-                return;
-            }
-            var next = state.Queue[0];
-            state.Queue.RemoveAt(0);
-            state.Holder = new Holder
-            {
-                Owner = next.Owner,
-                Purpose = next.Purpose,
-                AcquiredUtcTicks = now.Ticks,
-                ExpiresUtcTicks = now.AddSeconds(TurnGraceSeconds).Ticks,
-                IsReserved = true
-            };
-            Debug.Log($"{k_Marker} Your turn, '{next.Owner}' ({why}). Take the lock within {TurnGraceSeconds:F0} s. {state.Queue.Count} still waiting.");
-        }
-
-        static int Enqueue(State state, string owner, string purpose)
-        {
-            int index = state.Queue.FindIndex(w => w.Owner == owner);
-            var now = DateTime.UtcNow;
-            if (index < 0)
-            {
-                state.Queue.Add(new Waiter { Owner = owner, Purpose = purpose ?? string.Empty, QueuedUtcTicks = now.Ticks });
-                index = state.Queue.Count - 1;
-            }
-            state.Queue[index].ExpiresUtcTicks = now.AddSeconds(QueueTimeoutSeconds).Ticks;
-            return index + 1;
         }
 
         /// <summary>
@@ -506,18 +491,21 @@ namespace AgentCoordination
             }
             state ??= new State();
             state.Holder ??= new Holder();
+            // Written before a holder had its place in line with it.
+            if (string.IsNullOrEmpty(state.Holder.Place?.Owner))
+                state.Holder.Place = new Waiter { Owner = state.Holder.Owner, Purpose = state.Holder.Purpose };
             state.Queue ??= new List<Waiter>();
             state.Agents ??= new List<OwnerAgent>();
 
             long now = DateTime.UtcNow.Ticks;
             if (state.Queue.RemoveAll(w => string.IsNullOrEmpty(w.Owner) || now >= w.ExpiresUtcTicks) > 0)
                 hasChanged = true;
-            while (state.IsHeld && now >= state.Holder.ExpiresUtcTicks)
+            if (state.IsHeld && now >= state.Holder.ExpiresUtcTicks)
             {
                 Debug.LogWarning(state.Holder.IsReserved
                     ? $"{k_Marker} '{state.Holder.Owner}' didn't take its turn in time; calling the next."
                     : $"{k_Marker} '{state.Holder.Owner}' ({state.Holder.Purpose}) lapsed without letting go; clearing it.");
-                CallNext(state, "lapsed");
+                Free(state, "lapsed");
                 hasChanged = true;
             }
             if (hasChanged)
@@ -554,9 +542,7 @@ namespace AgentCoordination
             }
             if (!EditorApplication.isPlaying)
                 return;
-            // Play mode doesn't tick while the Editor window is unfocused; step it by hand then.
-            if (!InternalEditorUtility.isApplicationActive)
-                EditorApplication.Step();
+            StepIfStill(run);
             if (run.IsDone)
                 return;
             if (DateTime.UtcNow >= run.DeadlineUtc)
@@ -583,6 +569,23 @@ namespace AgentCoordination
                 run.HasCompleted = isDone;
                 EditorApplication.ExitPlaymode();
             }
+        }
+
+        // One game frame per tick, whether or not the Editor's window has focus. Unfocused, play mode may not move by itself
+        // (Run In Background off, or paused), so it's stepped then; stepping it while it does move would draw every frame
+        // twice.
+        static void StepIfStill(ActiveRun run)
+        {
+            bool isStill = run.LastFrameCount == Time.frameCount;
+            if (isStill && !InternalEditorUtility.isApplicationActive)
+            {
+                bool wasPaused = EditorApplication.isPaused;
+                EditorApplication.Step();
+                // A step leaves play mode paused; only a pause that was there before stays.
+                if (!wasPaused)
+                    EditorApplication.isPaused = false;
+            }
+            run.LastFrameCount = Time.frameCount;
         }
 
         static void FinishRun()
@@ -616,18 +619,16 @@ namespace AgentCoordination
             HandleStopRequests();
             var state = Load();
             bool isPlaying = EditorApplication.isPlayingOrWillChangePlaymode;
-            // Scenes unsaved, scripts not compiling or waiting on disk: nothing starts until that's settled.
-            string holdWhy = null;
-            // Only worked out while someone is waiting to start (it looks at every script's date).
-            bool isAnyoneWaiting = state.IsHeld ? state.Holder.IsReserved : state.Queue.Count > 0;
-            bool isHeldBack = !isPlaying && isAnyoneWaiting && IsEntryHeldBack(out holdWhy);
-            if (TryKeepWaitingInLine(state))
+            if (TryKeepWaitingInLine(state) | WaitingLine.TryRaiseWaiting(state.Queue, DateTime.UtcNow, CoordinationSettings.PriorityRaiseMinutes))
                 Save(state);
+            // A person's Play held until now goes ahead of the line; their turn is taken once play mode is on.
+            if (TryStartHeldPlay(state))
+                return;
             // A person pressed Play: their play is a turn like any other, so the line waits behind it. Play mode ending
             // calls the next in line (EndTurnAfterPlayMode); if that end was missed, the line moves on here.
             // A run of the lock's own still playing after its lock lapsed or was cleared ends now: play mode that outlives
             // it is still the run's, not a person's.
-            if (EditorApplication.isPlaying && s_Run is { IsDone: false } orphan && !(state.IsHeld && state.Holder.Owner == orphan.Owner))
+            if (EditorApplication.isPlaying && s_Run is { IsDone: false } orphan && !(state.IsHeld && !state.Holder.IsReserved && state.Holder.Place.Is(orphan.Owner, orphan.Purpose)))
             {
                 Debug.LogWarning($"{k_Marker} '{orphan.Owner}' run lost the lock while still in play mode (it lapsed or was cleared); ending it.");
                 EndRunEarly(orphan);
@@ -639,36 +640,33 @@ namespace AgentCoordination
                 Save(state);
             else if (!isPlaying && state.IsHeld && state.Holder.IsByHand)
             {
-                CallNext(state, "the person stopped playing");
+                Free(state, "the person stopped playing");
                 Save(state);
             }
             if (state.IsHeld && state.Holder.IsByHand && TryKeepPlacesWhilePlaying(state))
                 Save(state);
-            // Free with people waiting (after someone played by hand, say): call the first in line, once nothing holds it back.
-            if (!state.IsHeld && state.Queue.Count > 0 && !isPlaying && !isHeldBack)
-            {
-                CallNext(state, "the lock is free");
+            if (!isPlaying && TryAskForScripts(state))
                 Save(state);
-            }
-            // Called while something holds play mode back (unsaved scenes, scripts that don't compile or wait on disk):
-            // the turn is held open until it's settled, not lost. Scripts waiting on disk get a refresh asked for.
-            if (isHeldBack)
-                NoteHold(state, holdWhy);
-            else if (!isHeldBack)
-                ForgetHold();
-            if (isHeldBack && state.IsHeld && state.Holder.IsReserved
-                && (state.Holder.Expires - DateTime.UtcNow).TotalSeconds < TurnGraceSeconds * 0.5)
+            if (TryStartNext(state))
+                return;
+            NoteRefreshWaiting(state);
+            // Called while something holds play mode back (unsaved scenes, scripts that don't compile or have to be
+            // imported first): the turn is held open until it's settled, not lost.
+            bool isCalled = !isPlaying && state.IsHeld && state.Holder.IsReserved;
+            string holdWhy = null;
+            bool canStart = isCalled && CanGo(state, state.Holder.Place, out holdWhy);
+            NoteHold(state, holdWhy);
+            if (isCalled && !canStart && (state.Holder.Expires - DateTime.UtcNow).TotalSeconds < TurnGraceSeconds * 0.5)
             {
                 state.Holder.ExpiresUtcTicks = DateTime.UtcNow.AddSeconds(TurnGraceSeconds).Ticks;
                 Save(state);
             }
-            if (s_Run == null && !isPlaying && !isHeldBack
-                && state.IsHeld && state.Holder.IsReserved && s_QueuedRuns.TryGetValue(state.Holder.Owner, out var queued))
+            if (s_Run == null && canStart && s_QueuedRuns.TryGetValue((state.Holder.Owner, state.Holder.Purpose), out var queued))
             {
                 // Out of the queue only once it has the lock: a failed start stays queued for the next try.
-                if (TryAcquire(queued.Owner, queued.Purpose, out _, queued.TimeoutSeconds, false))
+                if (TryAcquire(queued.Turn, out _, queued.TimeoutSeconds, false))
                 {
-                    s_QueuedRuns.Remove(queued.Owner);
+                    s_QueuedRuns.Remove((queued.Owner, queued.Purpose));
                     NoteQueuedRuns();
                     Debug.Log($"{k_Marker} Starting '{queued.Owner}' queued run '{queued.Purpose}'.");
                     Start(queued);
@@ -676,9 +674,11 @@ namespace AgentCoordination
             }
 
             // Test runs: a queued one starts on its owner's turn; a running one whose lock lapsed or was cleared is over.
-            if (!isPlaying && !isHeldBack)
+            if (canStart)
                 StartQueuedTests(state);
             AdvanceTests();
+            // Read afresh: what started or finished just above changed who has the lock.
+            state = Load();
             DropLapsedTests(state);
 
             UpdateToolbar(state);
@@ -691,23 +691,10 @@ namespace AgentCoordination
             if (state.IsHeld && !state.Holder.IsReserved)
                 return false;
             if (state.IsHeld)
-                PutFirstInLine(state, state.Holder.Owner, state.Holder.Purpose);
+                ReturnToLine(state, state.Holder.Place);
             state.Holder = NewByHandHolder();
             Debug.Log($"{k_Marker} A person pressed Play: it's their turn. {state.Queue.Count} waiting; the line moves on by itself when they stop.");
             return true;
-        }
-
-        static void PutFirstInLine(State state, string owner, string purpose)
-        {
-            var now = DateTime.UtcNow;
-            state.Queue.RemoveAll(w => w.Owner == owner);
-            state.Queue.Insert(0, new Waiter
-            {
-                Owner = owner,
-                Purpose = purpose,
-                QueuedUtcTicks = now.Ticks,
-                ExpiresUtcTicks = now.AddSeconds(QueueTimeoutSeconds).Ticks
-            });
         }
 
         static Holder NewByHandHolder()
@@ -727,57 +714,68 @@ namespace AgentCoordination
         static bool TryKeepPlacesWhilePlaying(State state)
         {
             bool hasChanged = false;
-            long soon = DateTime.UtcNow.AddSeconds(QueueTimeoutSeconds * 0.5).Ticks;
             foreach (var waiter in state.Queue)
-            {
-                if (waiter.ExpiresUtcTicks < soon)
-                {
-                    waiter.ExpiresUtcTicks = DateTime.UtcNow.AddSeconds(QueueTimeoutSeconds).Ticks;
-                    hasChanged = true;
-                }
-            }
+                hasChanged |= TryKeepPlace(waiter);
             return hasChanged;
         }
 
-        // A queued run (TryRun or TryRunTests) starts only when its owner is called, so it must keep a place in line until
-        // then. Its owner can lose that place without the run starting: by taking the lock some other way (another run under
-        // the same owner name), or by waiting longer than the line keeps anyone. Such a run is put back in line, at the end.
+        // A queued run (TryRun or TryRunTests) or refresh starts by itself on its turn, however long that takes, so its place
+        // doesn't lapse. A run can also lose its place without starting (its lock cleared just as it was called): it's put
+        // back in line.
         static bool TryKeepWaitingInLine(State state)
         {
             bool hasChanged = false;
             foreach (var queued in s_QueuedRuns.Values)
-                hasChanged |= TryKeepInLine(state, queued.Owner, queued.Purpose);
+                hasChanged |= TryKeepInLine(state, queued.Turn);
             foreach (var request in QueuedTests().Items)
-                hasChanged |= TryKeepInLine(state, request.Owner, request.Purpose);
+                hasChanged |= TryKeepInLine(state, request.Turn);
+            foreach (var waiter in state.Queue)
+                hasChanged |= waiter.Kind == TurnKind.Refresh && TryKeepPlace(waiter);
             return hasChanged;
         }
 
-        static bool TryKeepInLine(State state, string owner, string purpose)
+        static bool TryKeepInLine(State state, Waiter turn)
         {
-            if ((state.IsHeld && state.Holder.Owner == owner) || state.Queue.Exists(w => w.Owner == owner))
+            if (state.IsHeld && state.Holder.Place.Is(turn.Owner, turn.Purpose))
                 return false;
-            Enqueue(state, owner, purpose);
-            Debug.Log($"{k_Marker} '{owner}' had a queued run ('{purpose}') but no place in line; put back in line.");
+            var waiter = WaitingLine.Find(state.Queue, turn.Owner, turn.Purpose);
+            if (waiter != null)
+                return TryKeepPlace(waiter);
+            TryKeepPlace(turn);
+            WaitingLine.Add(state.Queue, turn);
+            Debug.Log($"{k_Marker} '{turn.Owner}' had a queued run ('{turn.Purpose}') but no place in line; put back in line.");
+            return true;
+        }
+
+        static bool TryKeepPlace(Waiter waiter)
+        {
+            var now = DateTime.UtcNow;
+            if (waiter.ExpiresUtcTicks >= now.AddSeconds(QueueTimeoutSeconds * 0.5).Ticks)
+                return false;
+            waiter.ExpiresUtcTicks = now.AddSeconds(QueueTimeoutSeconds).Ticks;
             return true;
         }
 
         sealed class ActiveRun
         {
-            public readonly string Owner;
-            public readonly string Purpose;
+            public readonly Waiter Turn;
             public readonly Func<int, bool> Tick;
             public readonly int MaxFrames;
             public readonly Action<bool> Finished;
             public readonly float TimeoutSeconds;
             public int Frame;
+            /// <summary>Unity's frame count at the last tick, or -1 before the first.</summary>
+            public int LastFrameCount = -1;
             public bool IsDone;
             public bool HasCompleted;
             public DateTime DeadlineUtc;
 
-            public ActiveRun(string owner, string purpose, Func<int, bool> tick, int maxFrames, Action<bool> finished, float timeoutSeconds)
+            public string Owner => Turn.Owner;
+            public string Purpose => Turn.Purpose;
+
+            public ActiveRun(Waiter turn, Func<int, bool> tick, int maxFrames, Action<bool> finished, float timeoutSeconds)
             {
-                Owner = owner;
-                Purpose = purpose;
+                Turn = turn;
                 Tick = tick;
                 MaxFrames = Mathf.Max(1, maxFrames);
                 Finished = finished;

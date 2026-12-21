@@ -17,11 +17,12 @@ namespace AgentCoordination
     /// <remarks>
     /// <para>A session is editing while its edit claim (<c>Temp/EditClaims/&lt;owner&gt;.claim</c>, see
     /// <see cref="CompileStatus"/>) is fresh: written within <see cref="CompileStatus.ClaimLifetimeMinutes"/>. Asking for a
-    /// refresh says the asker's own edits are finished, so the claims of everyone waiting in line don't hold the refresh
-    /// back; one refresh then serves the whole line. A refresh is also held back while play mode is on or the play-mode
-    /// lock is held (a run or a test run is in progress), and while Unity is compiling or importing. A turn that's been
-    /// called but not taken yet doesn't hold it back: the lock waits for the refresh instead.</para>
-    /// <para>The line is kept in SessionState, so a script reload doesn't lose it. <see cref="StatePath"/> says where
+    /// refresh says the asker's own edits are finished, so the claims of everyone waiting for one don't hold it back; one
+    /// refresh then serves them all.</para>
+    /// <para>It waits in the play-mode lock's line, by priority like any run (see <see cref="TurnPriority"/>), and so never
+    /// starts while a run or a test run is going. Unity takes in every changed script as play mode starts, so runs wait
+    /// for the refresh in turn while scripts have changed on disk. A session that lets go of its edit claim with scripts
+    /// of its own still to load gets a refresh in line by itself. <see cref="StatePath"/> says where
     /// things stand, one line: <c>waiting: &lt;why&gt;</c>, <c>refreshing</c>, or <c>done HH:mm:ss</c> once the refresh
     /// and any compile it started are over. To wait from a shell:
     /// <c>until grep -q '^done' Temp/SharedRefresh.state; do sleep 3; done; cat Temp/CompileStatus.state</c>.</para>
@@ -36,57 +37,75 @@ namespace AgentCoordination
         public const float SettleSeconds = 2f;
 
         const string k_Marker = "[SharedRefresh]";
-        const string k_LineKey = "AgentCoordination.SharedRefresh.Line";
         const string k_ReasonKey = "AgentCoordination.SharedRefresh.Reason";
+        const string k_RefreshingForKey = "AgentCoordination.SharedRefresh.RefreshingFor";
+        const string k_RefreshingPurposeKey = "AgentCoordination.SharedRefresh.RefreshingPurpose";
         const string k_IsSettlingKey = "AgentCoordination.SharedRefresh.IsSettling";
         const string k_LastBusyKey = "AgentCoordination.SharedRefresh.LastBusy";
+        const string k_StartedKey = "AgentCoordination.SharedRefresh.Started";
+        const string k_HasCompiledKey = "AgentCoordination.SharedRefresh.HasCompiled";
+        const string k_LastTookKey = "AgentCoordination.SharedRefresh.LastTook";
         const double k_CheckInterval = 0.5;
+        const string k_DefaultPurpose = "Import and compile what changed";
 
         static double s_NextCheck;
 
         /// <summary>True from the moment a refresh starts until it, and any compile it started, is over.</summary>
         public static bool IsRefreshing => SessionState.GetBool(k_IsSettlingKey, false);
 
-        /// <summary>Who is waiting for a refresh, first asked first.</summary>
-        public static IReadOnlyList<string> Line => ReadLine();
+        /// <summary>Who asked for the refresh that's going, empty when none is.</summary>
+        public static IReadOnlyList<string> RefreshingFor =>
+            IsRefreshing ? SessionState.GetString(k_RefreshingForKey, string.Empty).Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries) : Array.Empty<string>();
 
         /// <summary>
-        /// Refreshes the asset database now when nothing holds it back, and returns true. Otherwise puts
-        /// <paramref name="owner"/> in line, writes why to <see cref="StatePath"/> and returns false; the refresh then runs
-        /// by itself once nothing holds it back. Either way, wait for <see cref="StatePath"/> to read <c>done</c> before
-        /// reading <c>Temp/CompileStatus.state</c>. Call it only once every file of the change is written.
+        /// How long the last refresh that compiled scripts took, from its start until the scripts had loaded; null when
+        /// there hasn't been one since the Editor started.
         /// </summary>
-        public static bool TryRefresh(string owner)
+        public static TimeSpan? LastCompileTook
+        {
+            get
+            {
+                float seconds = SessionState.GetFloat(k_LastTookKey, 0f);
+                return seconds > 0f ? TimeSpan.FromSeconds(seconds) : null;
+            }
+        }
+
+        /// <summary>What the refresh that's going is for, empty when none is.</summary>
+        internal static string RefreshingPurpose => IsRefreshing ? SessionState.GetString(k_RefreshingPurposeKey, string.Empty) : string.Empty;
+
+        /// <summary>Who is waiting for a refresh, the next to go first.</summary>
+        public static IReadOnlyList<string> Line =>
+            PlayModeLock.Queue.Where(w => w.Kind == TurnKind.Refresh).Select(w => w.Owner).Distinct().ToList();
+
+        /// <summary>
+        /// Refreshes the asset database now when nothing holds it back, and returns true. Otherwise puts the refresh in
+        /// the play-mode lock's line, by <paramref name="priority"/> like any run, writes what it waits for to
+        /// <see cref="StatePath"/> and returns false; it then runs by itself on its turn. Either way, wait for
+        /// <see cref="StatePath"/> to read <c>done</c> before reading <c>Temp/CompileStatus.state</c>. Call it only once
+        /// every file of the change is written.
+        /// </summary>
+        /// <param name="owner">Your session's own name (as its title shows it).</param>
+        /// <param name="purpose">What it takes in ("Recompile the sleeve fix"): the queue shows it.</param>
+        /// <param name="priority">How urgent it is (see <see cref="TurnPriority"/>). Always say; left out, it's P2.</param>
+        /// <param name="priorityReason">Why, in a few words. P0 needs it.</param>
+        public static bool TryRefresh(string owner, string purpose = null, TurnPriority? priority = null, string priorityReason = null)
         {
             if (string.IsNullOrWhiteSpace(owner))
                 throw new ArgumentException("Name who is asking for the refresh (your session's owner name).", nameof(owner));
-            var line = ReadLine();
-            if (!line.Contains(owner))
-            {
-                line.Add(owner);
-                WriteLine(line);
-            }
-            EventLog.Write("refresh.asked", owner);
+            var turn = PlayModeLock.NewTurn(owner, PlayModeLock.CleanPurpose(purpose, k_DefaultPurpose), TurnKind.Refresh, priority, priorityReason);
+            EventLog.Write("refresh.asked", owner, turn.Purpose);
             // Files were just written: the play-mode lock looks at the scripts on disk again before letting anyone start.
             PlayModeLock.CheckScriptsSoon();
-            if (IsHeldBack(line, out string reason))
-            {
-                Wait(reason);
-                Listen();
-                return false;
-            }
-            Refresh(line);
-            return true;
+            PlayModeLock.JoinForRefresh(turn);
+            return IsRefreshing;
         }
 
-        /// <summary>Takes <paramref name="owner"/> out of line, when it no longer needs the refresh.</summary>
+        /// <summary>Takes <paramref name="owner"/>'s refreshes out of line, when it no longer needs them.</summary>
         public static void LeaveLine(string owner)
         {
-            var line = ReadLine();
-            if (line.Remove(owner))
-                WriteLine(line);
-            if (line.Count == 0 && !SessionState.GetBool(k_IsSettlingKey, false))
-                SessionState.EraseString(k_ReasonKey);
+            foreach (var waiter in PlayModeLock.Queue)
+                if (waiter.Owner == owner && waiter.Kind == TurnKind.Refresh)
+                    PlayModeLock.LeaveQueue(owner, waiter.Purpose);
         }
 
         /// <summary>Picks the line and a settling refresh back up after a script reload. Unity calls this; don't call it.</summary>
@@ -107,60 +126,49 @@ namespace AgentCoordination
             if (SessionState.GetBool(k_IsSettlingKey, false))
             {
                 if (EditorApplication.isCompiling || EditorApplication.isUpdating)
+                {
                     SessionState.SetFloat(k_LastBusyKey, (float)now);
+                    if (EditorApplication.isCompiling)
+                        SessionState.SetBool(k_HasCompiledKey, true);
+                }
                 else if (now - SessionState.GetFloat(k_LastBusyKey, 0f) >= SettleSeconds)
                 {
                     SessionState.SetBool(k_IsSettlingKey, false);
+                    if (SessionState.GetBool(k_HasCompiledKey, false))
+                        SessionState.SetFloat(k_LastTookKey, (float)(now - SettleSeconds) - SessionState.GetFloat(k_StartedKey, 0f));
                     ImportClock.NoteRefreshDone();
                     PlayModeLock.CheckScriptsSoon();
+                    PlayModeLock.ForgetPendingOwners();
                     WriteState("done " + DateTime.Now.ToString("HH:mm:ss"));
                     EventLog.Write("refresh.done", string.Empty);
                 }
                 return;
             }
 
-            var line = ReadLine();
-            if (line.Count == 0)
-            {
-                EditorApplication.update -= Pump;
-                return;
-            }
-            if (IsHeldBack(line, out string reason))
-                Wait(reason);
-            else
-                Refresh(line);
+            EditorApplication.update -= Pump;
         }
 
-        static void Refresh(List<string> line)
+        /// <summary>Refreshes now, for everyone in <paramref name="served"/>. Called by the play-mode lock on its turn.</summary>
+        internal static void Start(List<PlayModeLock.Waiter> served)
         {
-            WriteLine(new List<string>());
+            var owners = served.Select(w => w.Owner).Distinct().ToList();
+            string who = string.Join(", ", owners);
+            SessionState.SetString(k_RefreshingForKey, string.Join("\n", owners));
+            SessionState.SetString(k_RefreshingPurposeKey, string.Join("; ", served.Select(w => w.Purpose).Distinct()));
+            // Whose scripts it takes in, looked up while they still count as changed.
+            PlayModeLock.CheckScriptsSoon();
+            PlayModeLock.HasPendingScriptChanges(out _);
             SessionState.EraseString(k_ReasonKey);
             SessionState.SetBool(k_IsSettlingKey, true);
             SessionState.SetFloat(k_LastBusyKey, (float)EditorApplication.timeSinceStartup);
+            SessionState.SetFloat(k_StartedKey, (float)EditorApplication.timeSinceStartup);
+            SessionState.SetBool(k_HasCompiledKey, false);
             WriteState("refreshing");
-            Debug.Log($"{k_Marker} Refreshing for {string.Join(", ", line)}.");
+            Debug.Log($"{k_Marker} Refreshing for {who}.");
             ImportClock.NoteRefreshStarting();
-            EventLog.Write("refresh.started", string.Empty, "for " + string.Join(", ", line));
+            EventLog.Write("refresh.started", string.Empty, "for " + who);
             AssetDatabase.Refresh();
             Listen();
-        }
-
-        // What keeps the refresh from running now, if anything.
-        static bool IsHeldBack(List<string> line, out string reason)
-        {
-            if (PlayModeLock.Current is { IsByHand: true })
-                reason = "a person is playing by hand (scripts can't reload in play mode); it refreshes by itself when they stop";
-            else if (EditorApplication.isPlayingOrWillChangePlaymode)
-                reason = "play mode is on; it refreshes by itself when it ends";
-            // A turn that's only been called doesn't hold a refresh back: the play-mode lock waits for scripts on disk to
-            // be taken in before anyone starts, so here the refresh goes first.
-            else if (PlayModeLock.Current is { IsReserved: false } holder)
-                reason = $"the play-mode lock is held by {holder.Owner} ({holder.Purpose})";
-            else if (EditorApplication.isCompiling || EditorApplication.isUpdating)
-                reason = "Unity is compiling or importing";
-            else
-                reason = EditingHoldReason(EditingOwners(), line);
-            return reason != null;
         }
 
         /// <summary>
@@ -173,22 +181,15 @@ namespace AgentCoordination
             return others.Count > 0 ? "still editing: " + string.Join(", ", others) : null;
         }
 
-        // Owners whose edit claims are fresh (written within the claim lifetime).
-        static IEnumerable<string> EditingOwners() => EditClaims.EditingOwners();
-
-        static void Wait(string reason)
+        /// <summary>Says what the first refresh in line waits for, in <see cref="StatePath"/>.</summary>
+        internal static void NoteWaiting(string reason)
         {
             WriteState("waiting: " + reason);
             if (SessionState.GetString(k_ReasonKey, string.Empty) == reason)
                 return;
             SessionState.SetString(k_ReasonKey, reason);
-            Debug.Log($"{k_Marker} Refresh for {string.Join(", ", ReadLine())} waits: {reason}.");
+            Debug.Log($"{k_Marker} Refresh for {string.Join(", ", Line)} waits: {reason}.");
         }
-
-        static List<string> ReadLine() =>
-            SessionState.GetString(k_LineKey, string.Empty).Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries).ToList();
-
-        static void WriteLine(List<string> line) => SessionState.SetString(k_LineKey, string.Join("\n", line));
 
         static void WriteState(string state)
         {
