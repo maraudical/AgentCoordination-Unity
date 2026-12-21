@@ -3,7 +3,7 @@
 ## 1.0.2
 - Feature: One line for everything, by priority: runs, test runs, recompiles and the lock taken by hand each have a priority from P0 (everyone is blocked) to P4 (whenever), and a session can have several in line, each with its own purpose. Waiting raises a priority slowly, `PlayModeLock.SetPriority` changes one, and dragging a block in the Play Mode Queue window sets it (`MoveInQueue` is gone)
 - Feature: A session that lets go of its edit claim with changed scripts not loaded yet gets its recompile in line by itself
-- Feature: The Play Mode Queue window has an icon for what each block is doing or waiting to do, and the toolbar pill reads "Playing - <session>"
+- Feature: The Play Mode Queue window has an icon for what each block is doing or waiting to do, and the toolbar pill reads `Playing - <session>`
 - Feature: The Play Mode Queue window and the toolbar pill show, in purple, the session that goes ahead of the line for something other than playing or testing, and what it's doing: Compiling, Importing, Editing, Saving, Fixing or Holding, for how long, and when that ends at the latest
 - Feature: Pressing Play while scripts are half-written, compiling or broken, or while an agent holds the lock in edit mode, waits and then starts by itself; pressing it again cancels
 - Fix: A relaunch after a crash no longer stops on Unity's scene backup and Safe Mode prompts: the backups go into the crash folder, and scripts that don't compile are ignored so agents can fix them
