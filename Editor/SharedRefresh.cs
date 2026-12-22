@@ -178,7 +178,8 @@ namespace AgentCoordination
 
         /// <summary>
         /// Why sessions still editing hold a refresh back, or null when none does: a fresh claim holds it back, unless its
-        /// owner is in the refresh's line (asking for the refresh says its edits are done).
+        /// owner is in the refresh's line (asking for the refresh says its edits are done). A claim not written since its
+        /// owner's last refresh started isn't fresh editing at all (see <see cref="EditClaims.EditingOwners"/>).
         /// </summary>
         internal static string EditingHoldReason(IEnumerable<string> editing, ICollection<string> line)
         {

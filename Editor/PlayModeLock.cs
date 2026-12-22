@@ -84,6 +84,7 @@ namespace AgentCoordination
             public Holder Holder = new Holder();
             public List<Waiter> Queue = new List<Waiter>();
             public List<OwnerAgent> Agents = new List<OwnerAgent>();
+            public List<OwnerRefresh> Refreshed = new List<OwnerRefresh>();
 
             public bool IsHeld => !string.IsNullOrEmpty(Holder?.Owner);
         }

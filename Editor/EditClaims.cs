@@ -152,15 +152,27 @@ namespace AgentCoordination
             return last;
         }
 
-        /// <summary>The owners whose claims are fresh.</summary>
+        /// <summary>
+        /// The owners still editing: their claims are fresh and have been written since their last refresh started. A
+        /// refresh says a session's edits are done, so a claim left in place after it doesn't hold the line back until it's
+        /// written or touched again.
+        /// </summary>
         public static List<string> EditingOwners()
         {
+            var lastRefreshes = PlayModeLock.LastRefreshes();
             var owners = new List<string>();
             foreach (var claim in Read())
-                if (!claim.IsStale)
+                if (IsEditing(claim, lastRefreshes.TryGetValue(claim.Owner, out var refreshed) ? refreshed : null))
                     owners.Add(claim.Owner);
             return owners;
         }
+
+        /// <summary>
+        /// True when <paramref name="claim"/> says its owner is still editing: it's fresh, and it was written after the
+        /// owner's last refresh started (<paramref name="lastRefreshUtc"/>; null when it hasn't had one).
+        /// </summary>
+        internal static bool IsEditing(Claim claim, DateTime? lastRefreshUtc) =>
+            !claim.IsStale && (lastRefreshUtc == null || claim.WrittenUtc > lastRefreshUtc.Value);
 
         /// <summary>
         /// True when the claim entry <paramref name="entry"/> covers <paramref name="path"/> (both project-relative, case

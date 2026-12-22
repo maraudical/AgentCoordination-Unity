@@ -238,6 +238,7 @@ namespace AgentCoordination
         {
             var served = state.Queue.FindAll(w => w.Kind == TurnKind.Refresh);
             state.Queue.RemoveAll(w => w.Kind == TurnKind.Refresh);
+            NoteRefreshed(state, served);
             Save(state);
             SharedRefresh.Start(served);
         }

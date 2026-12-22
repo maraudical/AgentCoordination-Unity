@@ -81,5 +81,30 @@ namespace AgentCoordination.Tests
             Assert.That(forSomeoneElse[0].Owner, Is.EqualTo("Me"));
             Assert.That(EditClaims.OthersCovering(claims, "Assets/Enemy.cs", "Me")[0].Owner, Is.EqualTo("Other"));
         }
+
+        static EditClaims.Claim WrittenAt(DateTime writtenUtc, bool isStale = false) =>
+            new EditClaims.Claim { Owner = "Me", WrittenUtc = writtenUtc, IsStale = isStale, Entries = new List<string> { "Assets/" } };
+
+        [Test]
+        public void AClaimWithNoRefreshYetIsEditing() =>
+            Assert.That(EditClaims.IsEditing(WrittenAt(DateTime.UtcNow), null), Is.True);
+
+        [Test]
+        public void AClaimLeftInPlaceAfterItsRefreshRanIsNotEditing()
+        {
+            var written = DateTime.UtcNow.AddMinutes(-5);
+            Assert.That(EditClaims.IsEditing(WrittenAt(written), written.AddMinutes(1)), Is.False);
+        }
+
+        [Test]
+        public void AClaimWrittenAgainAfterItsRefreshIsEditingAgain()
+        {
+            var refreshed = DateTime.UtcNow.AddMinutes(-5);
+            Assert.That(EditClaims.IsEditing(WrittenAt(refreshed.AddSeconds(30)), refreshed), Is.True);
+        }
+
+        [Test]
+        public void AStaleClaimIsNeverEditing() =>
+            Assert.That(EditClaims.IsEditing(WrittenAt(DateTime.UtcNow.AddHours(-1), isStale: true), null), Is.False);
     }
 }

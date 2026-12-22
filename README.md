@@ -2,7 +2,7 @@
 <p align="center">
   <a href="https://unity.com/releases/editor/archive"><img src="https://img.shields.io/badge/unity-6000.5%20or%20later-green.svg" alt="Unity 6000.5 or later"></a>
   <a href="./LICENSE.md"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
-  <a href="./package.json"><img src="https://img.shields.io/badge/version-1.0.3-blue" alt="version"></a>
+  <a href="./package.json"><img src="https://img.shields.io/badge/version-1.0.4-blue" alt="version"></a>
 </p>
 <p align="center">
   <strong>Agent Coordination</strong> lets several AI agent sessions and people share one open Unity Editor at the same time, without stepping on each other's play mode, compiles or scenes.

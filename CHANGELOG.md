@@ -1,5 +1,8 @@
 # Change Log:
 
+## 1.0.4
+- Fix: An edit claim left in place after its owner's refresh has run no longer holds everyone's refreshes back. It holds them again once it's written or touched (more edits)
+
 ## 1.0.3
 - Feature: Icons for 14 more AIs: Roo Code, Kilo Code, Junie, Amazon Q, Trae, Amp, Goose, OpenCode, Devin, Mistral, Kimi, GLM, Llama and Perplexity, each with light and dark Editor skins in mind; short names match only as whole words
 - Change: An agent's call over MCP that puts it in line without a purpose, a priority, or an AI that can be told is refused, and nothing is queued
