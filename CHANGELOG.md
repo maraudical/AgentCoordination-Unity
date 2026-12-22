@@ -10,6 +10,7 @@
 - Fix: With Unity's AI Assistant, an agent's RunCommand no longer imports and compiles every script changed on disk before it runs. Scripts load through SharedRefresh, and an answer names the ones that aren't loaded yet
 - Change: OpenAI agents (Codex, ChatGPT, GPT) are shown as Codex
 - Fix: Runs started while the Editor's window is unfocused no longer draw two frames per tick
+- Fix: The line stays in order of priority while play mode is held back: a turn called but not yet started gives way to anything more urgent waiting (one that has risen while waiting, or one dragged to the top), not only to something that can start right away
 
 ## 1.0.1
 - Fix: The Play Mode Queue window outlines an agent's play-mode test run in blue, like any other agent play session

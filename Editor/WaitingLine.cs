@@ -88,6 +88,13 @@ namespace AgentCoordination
             return hasChanged;
         }
 
+        /// <summary>
+        /// The first entry more urgent than <paramref name="called"/> that could take its call: a run, test run or lock
+        /// taken by hand (a refresh is never called, it starts by itself). Null when none outranks it.
+        /// </summary>
+        public static PlayModeLock.Waiter MoreUrgentThan(List<PlayModeLock.Waiter> line, PlayModeLock.Waiter called) =>
+            line.Find(w => w.Kind != TurnKind.Refresh && w.Priority < called.Priority);
+
         /// <summary>Who has said their edits are done by asking for a refresh; one asked for on a run's behalf doesn't say so.</summary>
         public static List<string> OwnersDoneEditing(List<PlayModeLock.Waiter> line) =>
             line.Where(w => w.Kind == TurnKind.Refresh && !w.IsAutomatic).Select(w => w.Owner).Distinct().ToList();

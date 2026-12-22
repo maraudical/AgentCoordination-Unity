@@ -26,6 +26,23 @@ namespace AgentCoordination.Tests
         }
 
         [Test]
+        public void AMoreUrgentEntryOutranksTheOneCalled()
+        {
+            var line = Line(("A", TurnPriority.P1), ("B", TurnPriority.P1), ("C", TurnPriority.P2));
+            Assert.That(WaitingLine.MoreUrgentThan(line, Entry("X", TurnPriority.P2))?.Owner, Is.EqualTo("A"));
+        }
+
+        [Test]
+        public void EqualsAndRefreshesDontOutrankTheOneCalled()
+        {
+            var refresh = Entry("R", TurnPriority.P0);
+            refresh.Kind = TurnKind.Refresh;
+            var line = Line(("A", TurnPriority.P2), ("B", TurnPriority.P3));
+            WaitingLine.Add(line, refresh);
+            Assert.That(WaitingLine.MoreUrgentThan(line, Entry("X", TurnPriority.P2)), Is.Null);
+        }
+
+        [Test]
         public void ANewPriorityPutsItBehindThoseWhoHadItAlready()
         {
             var line = Line(("A", TurnPriority.P1), ("B", TurnPriority.P2), ("C", TurnPriority.P3));

@@ -192,8 +192,8 @@ namespace AgentCoordination
         static List<string> RefreshOwners(State state) => WaitingLine.OwnersDoneEditing(state.Queue);
 
         // Who goes next, once the lock is free: the first in line that can. Someone called who hasn't started yet gives way
-        // to something more urgent, or to whatever can go while they can't, and keeps their place at the front of their
-        // own priority. True when a refresh was started (the state has been saved and changed since).
+        // to something more urgent (even when that can't go yet either), or to whatever can go while they can't, and keeps
+        // their place at the front of their own priority. True when a refresh was started (the state has been saved and changed since).
         static bool TryStartNext(State state)
         {
             if ((state.IsHeld && !state.Holder.IsReserved) || EditorApplication.isPlayingOrWillChangePlaymode || AreScriptsLoading)
@@ -212,14 +212,25 @@ namespace AgentCoordination
                     StartRefresh(state);
                     return true;
                 }
-                state.Queue.Remove(waiter);
-                if (called != null)
-                    ReturnToLine(state, called);
-                Call(state, waiter);
-                Save(state);
+                PassCallTo(state, waiter, called);
                 return false;
             }
+            // Nobody can go yet. Whoever is called keeps the call only while nothing waiting outranks them, so the line
+            // stays in order of priority while it's held back (an entry that has risen while waiting, or one a person
+            // dragged to the top, takes the call).
+            if (called != null && !canCalledGo && WaitingLine.MoreUrgentThan(state.Queue, called) is { } moreUrgent)
+                PassCallTo(state, moreUrgent, called);
             return false;
+        }
+
+        // Calls this entry, and puts back in line whoever was called before it.
+        static void PassCallTo(State state, Waiter waiter, Waiter called)
+        {
+            state.Queue.Remove(waiter);
+            if (called != null)
+                ReturnToLine(state, called);
+            Call(state, waiter);
+            Save(state);
         }
 
         // One refresh takes in everything on disk, so it serves everyone in line for one.
