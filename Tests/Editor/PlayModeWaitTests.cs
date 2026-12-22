@@ -45,56 +45,38 @@ namespace AgentCoordination.Tests
         }
 
         [Test]
-        public void TheEntryOnTopIsNotListedAgain()
-        {
-            var rows = LineRow.Build(null, Queue("A", "B", "C"), WaitOn("B"), out var acting);
-            Assert.That(acting.Owner, Is.EqualTo("B"));
-            Assert.That(rows.Select(r => r.Owner), Is.EqualTo(new[] { "A", "C" }));
-        }
-
-        [Test]
-        public void ItsOtherEntriesStayInLine()
+        public void TheSessionOnTopKeepsItsEntriesInLine()
         {
             var queue = Queue("A", "B", "A");
             queue[2].Kind = TurnKind.Refresh;
-            var rows = LineRow.Build(null, queue, WaitOn("A"), out var acting);
-            Assert.That(acting.Waiter, Is.SameAs(queue[2]), "the refresh goes before the run that waits for it");
-            Assert.That(rows.Select(r => r.Waiter), Is.EqualTo(new[] { queue[0], queue[1] }));
+            var rows = LineRow.Build(null, queue, WaitOn("A"));
+            Assert.That(rows.Select(r => r.Waiter), Is.EqualTo(queue));
         }
 
         [Test]
         public void EveryEntryStaysWhileScriptsLoad()
         {
             var compiling = new PlayModeLock.Wait(PlayModeLock.WaitReason.Compiling, new[] { "A" }, null);
-            var rows = LineRow.Build(null, Queue("A", "B"), compiling, out var acting);
-            Assert.That(acting, Is.Null, "the refresh that's going has left the line, so A's entry is something else");
-            Assert.That(rows, Has.Count.EqualTo(2));
+            Assert.That(LineRow.Build(null, Queue("A", "B"), compiling), Has.Count.EqualTo(2));
         }
 
         [Test]
         public void ACalledSessionHeldBackIsFirstInLine()
         {
             var called = new PlayModeLock.Holder { Owner = "A", IsReserved = true, Place = new PlayModeLock.Waiter { Owner = "A" } };
-            var rows = LineRow.Build(called, Queue("B", "C"), WaitOn("C"), out _);
-            Assert.That(rows.Select(r => r.Owner), Is.EqualTo(new[] { "A", "B" }));
+            var rows = LineRow.Build(called, Queue("B", "C"), WaitOn("C"));
+            Assert.That(rows.Select(r => r.Owner), Is.EqualTo(new[] { "A", "B", "C" }));
             Assert.That(rows[0].IsCalled, Is.True);
 
-            LineRow.Build(called, Queue("B"), WaitOn("A"), out var acting);
-            Assert.That(acting.IsCalled, Is.True);
-        }
-
-        [Test]
-        public void ASessionThatIsNotInLineHasNoEntry()
-        {
-            var rows = LineRow.Build(null, Queue("A"), WaitOn("Z"), out var acting);
-            Assert.That(acting, Is.Null);
-            Assert.That(rows, Has.Count.EqualTo(1));
+            rows = LineRow.Build(called, Queue("B"), WaitOn("A"));
+            Assert.That(rows[0].Owner, Is.EqualTo("A"));
+            Assert.That(rows[0].IsCalled, Is.True);
         }
 
         [Test]
         public void TheRefreshAPersonsPlayAskedForIsNotListed()
         {
-            var rows = LineRow.Build(null, Queue(PlayModeLock.ByHandOwner, "A"), null, out _);
+            var rows = LineRow.Build(null, Queue(PlayModeLock.ByHandOwner, "A"), null);
             Assert.That(rows.Select(r => r.Owner), Is.EqualTo(new[] { "A" }));
         }
 
@@ -105,7 +87,7 @@ namespace AgentCoordination.Tests
             queue[0].Priority = TurnPriority.P1;
             queue[1].Priority = TurnPriority.P3;
             queue[2].Priority = TurnPriority.P3;
-            var rows = LineRow.Build(null, queue, null, out _);
+            var rows = LineRow.Build(null, queue, null);
             Assert.That(LineRow.PriorityBetween(null, rows[0]), Is.EqualTo(TurnPriority.P0));
             Assert.That(LineRow.PriorityBetween(rows[0], rows[1]), Is.EqualTo(TurnPriority.P2));
             Assert.That(LineRow.PriorityBetween(rows[1], rows[2]), Is.EqualTo(TurnPriority.P3));
@@ -116,7 +98,7 @@ namespace AgentCoordination.Tests
         public void RightBelowACalledRowIsTheTop()
         {
             var called = new PlayModeLock.Holder { Owner = "A", IsReserved = true, Place = new PlayModeLock.Waiter { Owner = "A", Priority = TurnPriority.P2 } };
-            var rows = LineRow.Build(called, Queue("B"), WaitOn("Z"), out _);
+            var rows = LineRow.Build(called, Queue("B"), WaitOn("Z"));
             Assert.That(LineRow.PriorityBetween(rows[0], rows[1]), Is.EqualTo(TurnPriority.P0));
         }
 

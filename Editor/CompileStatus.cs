@@ -63,8 +63,8 @@ namespace AgentCoordination
         public const string Unclaimed = "unclaimed";
 
         const string k_Marker = "[CompileStatus]";
-        // Script compile errors gathered over one compile, assembly by assembly.
-        static readonly List<CompilerMessage> s_Errors = new List<CompilerMessage>();
+        // The errors that stand, assembly by assembly: kept for an assembly a compile doesn't rebuild.
+        static readonly CompileErrors s_Errors = new CompileErrors();
 
         /// <summary>True when the last compile failed.</summary>
         public static bool HasFailed => EditorUtility.scriptCompilationFailed;
@@ -92,30 +92,22 @@ namespace AgentCoordination
         [OnCodeLoaded]
         public static void ListenToCompiles()
         {
-            CompilationPipeline.compilationStarted -= OnCompilationStarted;
-            CompilationPipeline.compilationStarted += OnCompilationStarted;
             CompilationPipeline.assemblyCompilationFinished -= OnAssemblyFinished;
             CompilationPipeline.assemblyCompilationFinished += OnAssemblyFinished;
             CompilationPipeline.compilationFinished -= OnCompilationFinished;
             CompilationPipeline.compilationFinished += OnCompilationFinished;
             // Loading scripts means the last compile succeeded (or this is a fresh Editor).
+            s_Errors.Clear();
             if (!EditorUtility.scriptCompilationFailed)
                 Write(new List<CompilerMessage>());
         }
 
-        static void OnCompilationStarted(object context) => s_Errors.Clear();
-
-        static void OnAssemblyFinished(string assembly, CompilerMessage[] messages)
-        {
-            foreach (var message in messages)
-                if (message.type == CompilerMessageType.Error)
-                    s_Errors.Add(message);
-        }
+        static void OnAssemblyFinished(string assembly, CompilerMessage[] messages) => s_Errors.Record(assembly, messages);
 
         static void OnCompilationFinished(object context)
         {
-            Write(s_Errors);
-            s_Errors.Clear();
+            // What still stands, not just what this pass rebuilt: an assembly it left alone keeps its errors.
+            Write(s_Errors.All());
             // Some errors never reach assemblyCompilationFinished (the code generation run after the compiler, UAC0031
             // say), so the compile can fail with nothing caught above. Unity's own flag is looked at once it's settled.
             s_CheckFlagUntil = EditorApplication.timeSinceStartup + k_FlagCheckSeconds;

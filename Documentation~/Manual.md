@@ -5,7 +5,7 @@ Lets several AI agent sessions (Claude Code, Gemini CLI, Codex, Cursor...) and p
 ## The pieces
 
 - **`PlayModeLock`**: one play session at a time, with one line for everything that waits, by priority. `TryRun` takes the lock, enters play mode, ticks each frame (stepping the Editor while it's unfocused, if it doesn't move by itself), leaves play mode, lets go and calls its `finished` callback; called while the lock is busy, it waits in line and starts on its own. A session can queue several, each with its own purpose; to run several in a row, such as the arms of an A/B, start each from the previous run's `finished`, and it takes its turn like any other. A person pressing Play takes a turn in the same line, so agents wait for them calmly. `TryRunTests` does the same for Test Runner runs and writes a report file to wait on. While an AI holds the lock in play mode, a pill at the right end of the toolbar's left group shows the AI's icon and "Playing - &lt;session&gt;" ("Testing" for a play-mode test run). Hovering it shows the run's purpose; clicking it, or the Stop button, offers **Stop** (the run ends and the agent is told to wait for the person), **Take over** (play mode becomes the person's own and the agent is told to run again once they stop) or **Cancel**.
-- **`SharedRefresh`**: `TryRefresh(owner, purpose, priority, reason)` instead of `AssetDatabase.Refresh()`. It waits in the play-mode lock's line, and on its turn until nobody is mid-edit, then refreshes once for everyone waiting for one. A session that deletes its edit claim with scripts of its own not loaded yet gets one in line by itself.
+- **`SharedRefresh`**: `TryRefresh(owner, purpose, priority, reason, agent)` instead of `AssetDatabase.Refresh()`. It waits in the play-mode lock's line, and on its turn until nobody is mid-edit, then refreshes once for everyone waiting for one. A session that deletes its edit claim with scripts of its own not loaded yet gets one in line by itself.
 - **Window > AI > Play Mode Queue**: who has play mode now (an agent's run or test run, a person playing, or the next in line called to take its turn) and who is waiting, in order, with each one's AI, session, purpose and time, kept up to date. Each waiting block shows its priority (its tooltip says why) and, at the left, an icon for what it's waiting to do. Drag one to change its priority: P0 at the top, P4 at the bottom, or what's between the two it's dropped between. While the next in line can't start yet, the block on top is purple and shows the session it's waiting on, for how long, and what it's doing: Compiling, Importing, Editing scripts, Saving (a scene has unsaved changes), Fixing (scripts don't compile), or Holding (it has the lock in edit mode for anything else, a build say). Beside that is when it ends at the latest: when the lock or the edit claim runs out, or no limit (∞) for Saving and Fixing. For Compiling and Importing it's how long the last compile took. The toolbar pill says what's being done and by which session.
 - **Pressing Play while something has to be settled first**: the toolbar's Play button waits while scripts are half-written, compiling or broken, or while an agent holds the lock in edit mode (edit-mode tests, say), then starts play mode by itself, ahead of the line. Press Play again to cancel, or click the pill to play at once where that's possible. Unsaved scenes don't hold it by themselves, and the Ctrl+P shortcut doesn't wait.
 - **`CompileStatus`**: after every compile, writes `ok` or `failed: <owners>` to `Temp/CompileStatus.state`, and each error with the session that claimed its file to `Temp/CompileStatus.json`. A compile that fails with errors Unity doesn't report per file (code generation, say) is still reported as failed, pointing at the Console.
@@ -54,12 +54,18 @@ How it fits together:
 
 ## Which AI holds the lock
 
-The toolbar pill picks the AI in this order:
+The toolbar pill and the Play Mode Queue window pick the AI in this order:
 
-1. The `agent:` argument of `TryRun`, `TryAcquire` or `TryRunTests`. It's remembered per owner for a day.
+1. The `agent:` argument of `TryRun`, `TryAcquire`, `TryRunTests` or `SharedRefresh.TryRefresh`. It's remembered per owner for a day. Any name works: one without an icon ("Mistral") is shown by that name with the grey robot.
 2. For a call made over Unity's MCP bridge, the connected AI apps, when they are all the same AI.
 3. An AI's name in the owner name ("claude-tests").
-4. Otherwise: a grey robot for an AI that couldn't be told apart, and nothing for a person's own run.
+4. Otherwise: a grey robot ("Other AI"), and nothing for a person's own run.
+
+AIs with an icon of their own: Claude, Codex (OpenAI, ChatGPT), Gemini, GitHub Copilot, Cursor, Windsurf, Kiro, Cline, Roo Code, Kilo Code, Junie, Amazon Q, Trae, Amp, Goose, OpenCode, Devin, Antigravity, Unity AI, Grok, DeepSeek, Qwen, Mistral, Kimi, GLM (Z.ai), Llama (Meta AI) and Perplexity. A short name ("Amp", "Roo", "Goose", "Trae", "Devin") only matches as a whole word, so a session called "Root motion fix" isn't taken for Roo Code.
+
+Everything that waits in line shows its AI, session, purpose and priority. A call over Unity's MCP bridge that leaves out the purpose or the priority, or names no AI when none of these tells which one it is, is refused with an `ArgumentException` before anything is queued.
+
+The block on top of the Play Mode Queue window shows what is being done right now (playing, compiling, editing, saving and so on) and by whom. The sessions it names keep their entries in line, in their place and with their priority.
 
 Icons live in `Editor/Icons/Agents` as 128 px PNGs: `<name>-light.png` and `<name>-dark.png` for the two Editor skins, or a single `<name>.png` for both. To add an AI, drop its icon there and add an entry to `KnownAgents` in `PlayModeLock.Agents.cs`.
 

@@ -27,7 +27,10 @@ namespace AgentCoordination
                 m_Keywords = keywords;
             }
 
-            /// <summary>True when a word of <paramref name="words"/> (from <see cref="Words"/>) starts with one of its keywords.</summary>
+            /// <summary>
+            /// True when a word of <paramref name="words"/> (from <see cref="Words"/>) starts with one of its keywords. A keyword
+            /// ending in a space is a whole word: "amp " is "Amp" or "Amp Code", never "Ramp" or "Amplitude".
+            /// </summary>
             public bool Matches(string words)
             {
                 foreach (string keyword in m_Keywords)
@@ -76,6 +79,15 @@ namespace AgentCoordination
             new Agent("Windsurf", "windsurf", "windsurf", "codeium"),
             new Agent("Kiro", "kiro", "kiro"),
             new Agent("Cline", "cline", "cline"),
+            new Agent("Roo Code", "roocode", "roo code", "roocode", "roo "),
+            new Agent("Kilo Code", "kilocode", "kilo code", "kilocode", "kilo "),
+            new Agent("Junie", "junie", "junie", "jetbrains"),
+            new Agent("Amazon Q", "aws", "amazon q ", "amazonq", "q developer", "aws "),
+            new Agent("Trae", "trae", "trae "),
+            new Agent("Amp", "amp", "amp ", "ampcode", "sourcegraph"),
+            new Agent("Goose", "goose", "goose "),
+            new Agent("OpenCode", "opencode", "opencode", "open code"),
+            new Agent("Devin", "devin", "devin "),
             new Agent("Unity AI", "unity", "unity ai", "unityai", "unity assistant"),
             new Agent("Claude", "claude", "claude", "anthropic"),
             new Agent("Codex", "openai", "codex", "openai", "chatgpt", "gpt"),
@@ -83,6 +95,11 @@ namespace AgentCoordination
             new Agent("Grok", "grok", "grok", "xai"),
             new Agent("DeepSeek", "deepseek", "deepseek"),
             new Agent("Qwen", "qwen", "qwen"),
+            new Agent("Mistral", "mistral", "mistral", "devstral", "codestral", "le chat ", "lechat"),
+            new Agent("Kimi", "kimi", "kimi", "moonshot"),
+            new Agent("GLM", "zai", "glm", "chatglm", "zhipu", "z ai ", "zai "),
+            new Agent("Llama", "meta", "llama", "meta ai", "metaai"),
+            new Agent("Perplexity", "perplexity", "perplexity"),
         };
 
         /// <summary>Any AI without an icon of its own.</summary>
@@ -92,8 +109,6 @@ namespace AgentCoordination
         const double k_AgentMemoryHours = 24;
 
         static readonly Dictionary<string, Texture2D> s_AgentIcons = new Dictionary<string, Texture2D>();
-        // Owners already told to name their AI, so they're told once per script load.
-        static readonly HashSet<string> s_HintedOwners = new HashSet<string>();
 
         /// <summary>
         /// The known AI that <paramref name="name"/> (an agent or session name) points to, or null. Matched at the start
@@ -121,6 +136,16 @@ namespace AgentCoordination
         /// an AI is behind it (a person's run).
         /// </summary>
         public static Agent AgentOf(string owner) => AgentOf(Load(), owner, out _, out _);
+
+        /// <summary>
+        /// The name to show for the AI behind <paramref name="owner"/>: a known AI's name, the name the caller gave for one
+        /// without an icon ("Mistral"), or <see cref="OtherAgent"/>'s when nothing says.
+        /// </summary>
+        public static string AgentNameOf(string owner)
+        {
+            var agent = AgentOf(Load(), owner, out string name, out _);
+            return agent == null || string.IsNullOrWhiteSpace(name) ? OtherAgent.Name : name;
+        }
 
         // Also gives the AI's name to show (what the caller named it, for one without an icon) and how it was told.
         static Agent AgentOf(State state, string owner, out string name, out string how)
@@ -167,26 +192,52 @@ namespace AgentCoordination
             return icon;
         }
 
-        // Remembers the AI behind an owner's call: the one it named, else the one making the call when that can be
-        // told; forgets owners not heard from for a day. A detected AI never replaces one the owner named.
-        static void NoteAgent(string owner, string agent)
+        // Checks an owner's call to <paramref name="method"/>, one that puts it in line, and remembers the AI behind it:
+        // the one it named, else the one making the call when that can be told; forgets owners not heard from for a day.
+        // A detected AI never replaces one the owner named. Everything that waits in line shows its AI, session, purpose
+        // and priority, so an AI's call over MCP is refused (before anything is queued) when it leaves out the purpose or the
+        // priority, or names no AI when nothing else tells which one it is: not the connected apps, an earlier call of the
+        // owner's, nor the owner's own name.
+        internal static void NoteCaller(string owner, string agent, string purpose, TurnPriority? priority, string method)
         {
-            if (string.IsNullOrWhiteSpace(owner))
+            if (string.IsNullOrWhiteSpace(owner) || owner == ByHandOwner)
                 return;
             bool isDetected = string.IsNullOrWhiteSpace(agent);
+            string detected = DetectCallingAgent(out bool isFromMcp);
+            if (isFromMcp)
+            {
+                var missing = new List<string>();
+                if (isDetected && detected == null && !IsAgentKnown(owner))
+                    missing.Add("agent: \"<your AI>\" (\"Claude\", \"Gemini\", \"Codex\", \"Cursor\", or any other AI's name; the AI apps connected over MCP aren't all the same AI, so it can't be told)");
+                if (string.IsNullOrWhiteSpace(purpose))
+                    missing.Add("purpose: what it's for (\"Recompile the sleeve fix\")");
+                if (priority == null)
+                    missing.Add("priority: TurnPriority.P0..P4, with priorityReason:");
+                if (missing.Count > 0)
+                    throw new ArgumentException($"{k_Marker} Everything that waits in the play-mode line shows its AI, session, purpose and priority. " +
+                        $"'{owner}' left out, in {method}: {string.Join("; ", missing)}. Nothing was queued: call again with them.",
+                        missing.Count == 1 ? missing[0].Substring(0, missing[0].IndexOf(':')) : method);
+            }
             if (isDetected)
             {
-                agent = DetectCallingAgent(out bool isFromMcp);
-                if (agent == null && isFromMcp)
-                {
-                    // An AI's call, but which one can't be told: shown as an unknown AI until it says.
-                    agent = OtherAgent.Name;
-                    if (IdentifyAgent(owner) == null && s_HintedOwners.Add(owner))
-                        Debug.Log($"{k_Marker} '{owner}' didn't say which AI it is, and the AI apps connected over MCP aren't all the same one. Pass agent: \"<your AI>\" (Claude, Gemini, Codex, Cursor...) to TryRun, TryAcquire or TryRunTests so the toolbar shows its icon.");
-                }
-                if (agent == null)
+                if (detected == null)
                     return;
+                agent = detected;
             }
+            NoteAgent(owner, agent.Trim(), isDetected);
+        }
+
+        // True when something other than the call itself tells which AI is behind the owner.
+        static bool IsAgentKnown(string owner)
+        {
+            if (IdentifyAgent(owner) != null)
+                return true;
+            var known = Load().Agents.Find(a => a.Owner == owner);
+            return known is { IsDetected: false } && !string.IsNullOrWhiteSpace(known.Agent);
+        }
+
+        static void NoteAgent(string owner, string agent, bool isDetected)
+        {
             var state = Load();
             var known = state.Agents.Find(a => a.Owner == owner);
             if (isDetected && known is { IsDetected: false })
@@ -196,7 +247,7 @@ namespace AgentCoordination
                 return;
             long oldest = DateTime.UtcNow.AddHours(-k_AgentMemoryHours).Ticks;
             state.Agents.RemoveAll(a => a.Owner == owner || a.NamedUtcTicks < oldest);
-            state.Agents.Add(new OwnerAgent { Owner = owner, Agent = agent.Trim(), NamedUtcTicks = DateTime.UtcNow.Ticks, IsDetected = isDetected });
+            state.Agents.Add(new OwnerAgent { Owner = owner, Agent = agent, NamedUtcTicks = DateTime.UtcNow.Ticks, IsDetected = isDetected });
             Save(state);
         }
 
@@ -259,6 +310,9 @@ namespace AgentCoordination
                 sb.Append(char.ToLowerInvariant(c));
                 previous = c;
             }
+            // Ends in a space, so a whole-word keyword ("amp ") matches the last word too.
+            if (previous != ' ')
+                sb.Append(' ');
             return sb.ToString();
         }
     }

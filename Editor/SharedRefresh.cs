@@ -88,10 +88,15 @@ namespace AgentCoordination
         /// <param name="purpose">What it takes in ("Recompile the sleeve fix"): the queue shows it.</param>
         /// <param name="priority">How urgent it is (see <see cref="TurnPriority"/>). Always say; left out, it's P2.</param>
         /// <param name="priorityReason">Why, in a few words. P0 needs it.</param>
-        public static bool TryRefresh(string owner, string purpose = null, TurnPriority? priority = null, string priorityReason = null)
+        /// <param name="agent">Your AI's name ("Claude", "Gemini", "Codex", "Cursor"...): the queue shows it with its
+        /// icon. Always say: left out, it is worked out from the call where it can be (see
+        /// <see cref="PlayModeLock.DetectCallingAgent"/>), and a call over MCP that can't be told is refused.</param>
+        public static bool TryRefresh(string owner, string purpose = null, TurnPriority? priority = null, string priorityReason = null,
+            string agent = null)
         {
             if (string.IsNullOrWhiteSpace(owner))
                 throw new ArgumentException("Name who is asking for the refresh (your session's owner name).", nameof(owner));
+            PlayModeLock.NoteCaller(owner, agent, purpose, priority, nameof(TryRefresh));
             var turn = PlayModeLock.NewTurn(owner, PlayModeLock.CleanPurpose(purpose, k_DefaultPurpose), TurnKind.Refresh, priority, priorityReason);
             EventLog.Write("refresh.asked", owner, turn.Purpose);
             // Files were just written: the play-mode lock looks at the scripts on disk again before letting anyone start.

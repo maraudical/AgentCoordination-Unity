@@ -1,6 +1,6 @@
 {
   "name": "com.maraudical.agent-coordination",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "displayName": "Agent Coordination",
   "description": "Lets several AI agent sessions and people share one open Unity Editor: a play-mode lock with a queue, shared refreshes, compile status by owner, and crash recovery.",
   "license": "MIT",

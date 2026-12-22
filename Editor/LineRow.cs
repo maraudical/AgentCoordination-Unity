@@ -26,11 +26,11 @@ namespace AgentCoordination
         public string Purpose => Waiter.Purpose;
 
         /// <summary>
-        /// The line in order, without the entry of the session <paramref name="wait"/> is on: that one is shown on top, and
-        /// comes back in <paramref name="acting"/> (null when it isn't in line). Its other entries stay. A refresh that has
-        /// started is out of the line already, so while scripts load every entry stays.
+        /// The line in order, every entry in it: one of the session <paramref name="wait"/> names stays in its place, with
+        /// its priority, as the block on top is about what holds everyone back, not about an entry. A session called while
+        /// something is still being settled is shown first.
         /// </summary>
-        public static List<LineRow> Build(PlayModeLock.Holder holder, IReadOnlyList<PlayModeLock.Waiter> queue, PlayModeLock.Wait wait, out LineRow acting)
+        public static List<LineRow> Build(PlayModeLock.Holder holder, IReadOnlyList<PlayModeLock.Waiter> queue, PlayModeLock.Wait wait)
         {
             var rows = new List<LineRow>();
             if (wait != null && holder is { IsReserved: true })
@@ -41,10 +41,6 @@ namespace AgentCoordination
                 if (waiter.Owner != PlayModeLock.ByHandOwner)
                     rows.Add(new LineRow(waiter, false, new DateTime(waiter.QueuedUtcTicks, DateTimeKind.Utc)));
             }
-            acting = wait?.Owner == null || wait.IsLoadingScripts ? null
-                : rows.Find(r => r.Owner == wait.Owner && r.Waiter.Kind == TurnKind.Refresh) ?? rows.Find(r => r.Owner == wait.Owner);
-            if (acting != null)
-                rows.Remove(acting);
             return rows;
         }
 

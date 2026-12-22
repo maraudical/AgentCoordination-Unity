@@ -138,7 +138,8 @@ namespace AgentCoordination
         /// <param name="owner">Your session's own name (as its title shows it), not what the run is for: the toolbar shows it.</param>
         /// <param name="purpose">What you'll do with it.</param>
         /// <param name="agent">Your AI's name ("Claude", "Gemini", "Codex", "Cursor"...): the toolbar shows it with its
-        /// icon. Left out, it is worked out from the call where it can be (see <see cref="DetectCallingAgent"/>).</param>
+        /// icon. Always say: left out, it is worked out from the call where it can be (see <see cref="DetectCallingAgent"/>),
+        /// and a call over MCP that can't be told is refused.</param>
         /// <param name="priority">How urgent it is (see <see cref="TurnPriority"/>). Always say; left out, it's P2.</param>
         /// <param name="priorityReason">Why, in a few words. P0 needs it.</param>
         public static bool TryAcquire(string owner, string purpose, out string blocker,
@@ -147,7 +148,7 @@ namespace AgentCoordination
         {
             if (string.IsNullOrWhiteSpace(owner))
                 throw new ArgumentException("Name who is taking the play-mode lock.", nameof(owner));
-            NoteAgent(owner, agent);
+            NoteCaller(owner, agent, purpose, priority, nameof(TryAcquire));
             var turn = NewTurn(owner, purpose, TurnKind.ByHand, priority, priorityReason);
             if (shouldJoinQueue && !IsHeldBy(owner))
                 AskForOwnScripts(turn);
@@ -304,7 +305,8 @@ namespace AgentCoordination
         /// <param name="owner">Your session's own name (as its title shows it), not what the run is for: the toolbar shows it.</param>
         /// <param name="purpose">What the run is for.</param>
         /// <param name="agent">Your AI's name ("Claude", "Gemini", "Codex", "Cursor"...): the toolbar shows it with its
-        /// icon. Left out, it is worked out from the call where it can be (see <see cref="DetectCallingAgent"/>).</param>
+        /// icon. Always say: left out, it is worked out from the call where it can be (see <see cref="DetectCallingAgent"/>),
+        /// and a call over MCP that can't be told is refused.</param>
         /// <param name="priority">How urgent it is (see <see cref="TurnPriority"/>). Always say; left out, it's P2.</param>
         /// <param name="priorityReason">Why, in a few words. P0 needs it.</param>
         public static bool TryRun(string owner, string purpose, Func<int, bool> tick, int maxFrames = 600,
@@ -313,7 +315,7 @@ namespace AgentCoordination
         {
             if (string.IsNullOrWhiteSpace(owner))
                 throw new ArgumentException("Name who is running it.", nameof(owner));
-            NoteAgent(owner, agent);
+            NoteCaller(owner, agent, purpose, priority, nameof(TryRun));
             var turn = NewTurn(owner, purpose, TurnKind.Run, priority, priorityReason);
             purpose = turn.Purpose;
             if (s_Run != null && s_Run.Owner == owner && s_Run.Purpose == purpose)

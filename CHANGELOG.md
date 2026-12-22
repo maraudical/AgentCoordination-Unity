@@ -1,5 +1,14 @@
 # Change Log:
 
+## 1.0.3
+- Feature: Icons for 14 more AIs: Roo Code, Kilo Code, Junie, Amazon Q, Trae, Amp, Goose, OpenCode, Devin, Mistral, Kimi, GLM, Llama and Perplexity, each with light and dark Editor skins in mind; short names match only as whole words
+- Change: An agent's call over MCP that puts it in line without a purpose, a priority, or an AI that can be told is refused, and nothing is queued
+- Change: The icon on the left of each block's top bar in the Play Mode Queue window is as wide as the agent icon below it, so the words line up
+- Fix: `SharedRefresh.TryRefresh` takes `agent:` and records the AI, so a session whose first entry in line is a refresh no longer shows as "Other AI"
+- Fix: An AI named without an icon of its own ("Mistral") is shown by its name in the Play Mode Queue window, not as "Other AI"
+- Fix: A session named in the block on top of the Play Mode Queue window keeps its entries in line, in their place and with their priority; the block shows only what's being done
+- Fix: `Temp/CompileStatus.state` no longer reads `ok` after a compile pass that rebuilds nothing while scripts still fail: errors are kept per assembly until it compiles cleanly
+
 ## 1.0.2
 - Feature: One line for everything, by priority: runs, test runs, recompiles and the lock taken by hand each have a priority from P0 (everyone is blocked) to P4 (whenever), and a session can have several in line, each with its own purpose. Waiting raises a priority slowly, `PlayModeLock.SetPriority` changes one, and dragging a block in the Play Mode Queue window sets it (`MoveInQueue` is gone)
 - Feature: A session that lets go of its edit claim with changed scripts not loaded yet gets its recompile in line by itself

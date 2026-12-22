@@ -11,7 +11,11 @@ namespace, in the `AgentCoordination.Editor` assembly.
 
 Your **owner** name is your session's title exactly as your app lists it (in Claude Code, `ListAgents` starts "This
 session is <title>"). Use the same name everywhere: the lock, edit claims, refreshes. **agent** is the AI you are:
-`"Claude"`, `"Gemini"`, `"Codex"`, `"Cursor"`...
+`"Claude"`, `"Gemini"`, `"Codex"`, `"Cursor"`, or any other AI's name (one without an icon is shown by its name).
+Everything that waits in line shows its AI, session, purpose and priority, so every call that puts you in line
+(`TryRun`, `TryRunTests`, `TryAcquire`, `SharedRefresh.TryRefresh`) takes `owner`, `purpose`, `agent:` and `priority:`
+(with `priorityReason:`). A call over MCP that leaves out the purpose or the priority, or names no AI when it can't be
+told which, is refused with an `ArgumentException` before anything is queued.
 
 ## Every call: check you reached your own project's Editor
 
@@ -78,7 +82,7 @@ Runs, test runs, recompiles and the lock taken by hand wait in one line. Give ea
 
 ```csharp
 // A fix, its recompile and its tests, all in line at once. The tests wait for the recompile by themselves.
-SharedRefresh.TryRefresh(owner, "Recompile the sleeve fix", TurnPriority.P2, "Checks the sleeve fix");
+SharedRefresh.TryRefresh(owner, "Recompile the sleeve fix", TurnPriority.P2, "Checks the sleeve fix", agent: "Claude");
 PlayModeLock.TryRunTests(owner, "Sleeve tests", TestMode.EditMode, new[] { "Project.Cloth.Tests" }, out string report,
     agent: "Claude", priority: TurnPriority.P2, priorityReason: "Checks the sleeve fix");
 ```
@@ -130,7 +134,7 @@ run is cut off by a script reload or its lock runs out.
 
 ### Taking the lock by hand
 
-Only when `TryRun` doesn't fit. `TryAcquire(owner, purpose, out blocker, agent: "Claude")` either takes it or puts you
+Only when `TryRun` doesn't fit. `TryAcquire(owner, purpose, out blocker, agent: "Claude", priority: TurnPriority.P2, priorityReason: "...")` either takes it or puts you
 in line. In line, wait with `... unity-recovery.ps1 wait -Owner "<owner>" -Turn`, then call `TryAcquire` again within
 the time to take a called turn (2 minutes by default). **Release it with `PlayModeLock.Release(owner)` before you end
 your turn or ask the user anything.** Leave the line with `PlayModeLock.LeaveQueue(owner)`.
@@ -139,7 +143,8 @@ your turn or ask the user anything.** Leave the line with `PlayModeLock.LeaveQue
 
 ```csharp
 PlayModeLock.TryRunTests(owner, "Cloth tests after the sleeve fix", TestMode.EditMode | TestMode.PlayMode,
-    new[] { "Project.Cloth.Tests" }, out string reportPath, agent: "Claude");
+    new[] { "Project.Cloth.Tests" }, out string reportPath, agent: "Claude", priority: TurnPriority.P2,
+    priorityReason: "Checks the sleeve fix");
 ```
 
 It holds the lock for the whole run, edit mode and play mode, and writes a report ending in `Done.`. Wait with the
@@ -187,7 +192,7 @@ if (!saved)
    (`Assets/Prefabs/Enemy*.prefab`, `Assets/**/*.shader`). Write it from your shell or file tool, so the edit guard
    learns which session you are. Touch or rewrite it at least every 20 minutes while you edit.
 2. Write **every** file of the change. A half-written change breaks the compile for everyone.
-3. **Refresh once**: `SharedRefresh.TryRefresh(owner, purpose, priority, priorityReason)`, never `AssetDatabase.Refresh()`.
+3. **Refresh once**: `SharedRefresh.TryRefresh(owner, purpose, priority, priorityReason, agent: "<your AI>")`, never `AssetDatabase.Refresh()`.
    It runs now or waits its turn in the line. Deleting your claim with changed scripts not loaded yet asks for it too.
    Nothing else loads scripts: a RunCommand runs against the ones that are loaded, and its answer names those that aren't.
    Don't use Unity's `GetConsoleLogs` tool, which refreshes out of turn: read `Logs/Editor.log`.

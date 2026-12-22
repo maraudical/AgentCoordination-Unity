@@ -62,11 +62,12 @@
     border-top-right-radius: 5px;
 }
 
-/* What's being done, or waited for. */
+/* What's being done, or waited for. As wide as the agent icon below it, with the same gap, so the top bar's words line
+   up with the title's; the negative margins keep the bar as low as it was. */
 .play-mode-queue__action-icon {
-    width: 14px;
-    height: 14px;
-    margin-right: 6px;
+    width: 18px;
+    height: 18px;
+    margin: -2px 8px -2px 0;
     flex-shrink: 0;
 }
 

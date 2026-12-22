@@ -90,11 +90,10 @@ namespace AgentCoordination
             var wait = PlayModeLock.CurrentWait;
             m_IsSpinnerShown = wait is { Owner: null };
 
-            // The entry on top isn't listed again below.
-            var rows = LineRow.Build(holder, queue, wait, out var acting);
+            var rows = LineRow.Build(holder, queue, wait);
             // Tests are a turn like any other, so they keep their own block even while a held Play waits on them.
             bool isActionShown = wait != null && wait.Reason != PlayModeLock.WaitReason.RunningTests;
-            m_NowBlock.Show(isActionShown ? ActionBlock(wait, acting, holder) : NowBlock(holder));
+            m_NowBlock.Show(isActionShown ? ActionBlock(wait, holder) : NowBlock(holder));
 
             // A drag is called off when the line changes under it (someone joins, leaves or is called).
             if (m_Pressed != null && (rows.Count != m_LineBlocks.Count || !rows.Exists(r => r.Waiter.Is(m_Pressed.Row.Owner, m_Pressed.Row.Purpose) && !r.IsCalled)))
@@ -236,7 +235,7 @@ namespace AgentCoordination
         // long, when that ends at the latest (or, for a compile, how long the last one took), then the session and its
         // purpose as ever (a refresh's own, once it has started). With no purpose given, or no session known, the reason
         // stands in.
-        static Block ActionBlock(PlayModeLock.Wait wait, LineRow acting, PlayModeLock.Holder holder)
+        static Block ActionBlock(PlayModeLock.Wait wait, PlayModeLock.Holder holder)
         {
             var now = DateTime.UtcNow;
             var action = new Stat(wait.Action, Duration(now - PlayModeLock.WaitingSince), ActionIcons.Of(wait.Reason));
@@ -245,10 +244,9 @@ namespace AgentCoordination
                 : new Stat("Ends in", wait.EndsUtc is { } ends ? Duration(ends - now) : k_NoLimit);
             if (wait.Owner == null)
                 return new Block(action, limit, PlayModeLock.SpinnerIcon, wait.Title, wait.Detail, k_BlockWaitingClass);
-            var agent = PlayModeLock.AgentOf(wait.Owner) ?? PlayModeLock.OtherAgent;
-            string purpose = wait.IsLoadingScripts ? SharedRefresh.RefreshingPurpose
-                : acting?.Purpose ?? (holder?.Owner == wait.Owner ? holder.Purpose : null);
-            return new Block(action, limit, PlayModeLock.IconOf(agent), Title(agent, wait.Owner) + wait.More,
+            // Only what's being done: the refresh's own purpose, or the holder's; never one of its entries still in line.
+            string purpose = wait.IsLoadingScripts ? SharedRefresh.RefreshingPurpose : holder?.Owner == wait.Owner ? holder.Purpose : null;
+            return new Block(action, limit, IconOf(wait.Owner), Title(wait.Owner) + wait.More,
                 string.IsNullOrWhiteSpace(purpose) ? wait.Detail : purpose, k_BlockWaitingClass);
         }
 
@@ -270,11 +268,10 @@ namespace AgentCoordination
                     "Play was pressed in the Editor. Waiting until it has ended.", k_BlockPersonClass);
             }
 
-            var agent = PlayModeLock.AgentOf(holder.Owner) ?? PlayModeLock.OtherAgent;
             if (holder.IsReserved)
             {
-                return new Block(new Stat("Called", held, ActionIcons.Called), new Stat("Take within", left), PlayModeLock.IconOf(agent),
-                    Title(agent, holder.Owner), holder.Purpose, k_BlockCalledClass);
+                return new Block(new Stat("Called", held, ActionIcons.Called), new Stat("Take within", left), IconOf(holder.Owner),
+                    Title(holder.Owner), holder.Purpose, k_BlockCalledClass);
             }
 
             // Blue whenever play mode is on under this holder, a play-mode test run's included; edit-mode tests stay grey.
@@ -282,16 +279,15 @@ namespace AgentCoordination
             var doing = holder.IsTestRun ? new Stat("Running tests", held, ActionIcons.Tests)
                 : isPlaying ? new Stat("Playing", held, ActionIcons.Playing)
                 : new Stat("Holding", held, ActionIcons.Of(PlayModeLock.WaitReason.Holding));
-            return new Block(doing, new Stat("Ends in", left), PlayModeLock.IconOf(agent), Title(agent, holder.Owner),
+            return new Block(doing, new Stat("Ends in", left), IconOf(holder.Owner), Title(holder.Owner),
                 holder.Purpose, isPlaying ? k_BlockAgentPlayingClass : null);
         }
 
         static Block RowBlock(LineRow row)
         {
-            var agent = PlayModeLock.AgentOf(row.Owner) ?? PlayModeLock.OtherAgent;
             return new Block(new Stat("Priority", $"{row.Waiter.Priority}", ActionIcons.Of(row.Waiter.Kind), PriorityTooltip(row.Waiter)),
                 new Stat(row.IsCalled ? "Called" : "Waiting", Duration(DateTime.UtcNow - row.SinceUtc)),
-                PlayModeLock.IconOf(agent), Title(agent, row.Owner), row.Purpose, null);
+                IconOf(row.Owner), Title(row.Owner), row.Purpose, null);
         }
 
         // What the level means, and why this entry has it.
@@ -318,8 +314,10 @@ namespace AgentCoordination
             return null;
         }
 
-        // A session that never said which AI it is, and whose name doesn't tell, is "Other AI".
-        static string Title(PlayModeLock.Agent agent, string owner) => $"{(agent ?? PlayModeLock.OtherAgent).Name} - {owner}";
+        // "<AI> - <session>": the AI it named (by its own name when it has no icon), else "Other AI".
+        static string Title(string owner) => $"{PlayModeLock.AgentNameOf(owner)} - {owner}";
+
+        static Texture IconOf(string owner) => PlayModeLock.IconOf(PlayModeLock.AgentOf(owner));
 
         // Sets a label's text (and its tooltip to match) only when it changes.
         static void SetText(Label label, string text, bool hasTooltip = false)
