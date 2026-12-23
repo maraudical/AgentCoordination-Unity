@@ -924,7 +924,10 @@ function Invoke-Release {
 function Get-LastSignOfLife {
     $times = @()
     foreach ($path in @($HeartbeatFile, $RefreshStateFile, $CompileStateFile)) {
-        if (Test-Path -LiteralPath $path) { $times += (Get-Item -LiteralPath $path).LastWriteTimeUtc }
+        # Read without a check first: the Editor replaces these files by moving a new one over them, so one can be gone
+        # for a moment between a check and the read.
+        $item = Get-Item -LiteralPath $path -ErrorAction SilentlyContinue
+        if ($item) { $times += $item.LastWriteTimeUtc }
     }
     if (Test-Path -LiteralPath $ScriptAssembliesDir) {
         $newest = Get-ChildItem -LiteralPath $ScriptAssembliesDir -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
@@ -969,7 +972,8 @@ function Invoke-Wait {
     $editorStart = $launch.ProcessStartUtc
     $hangSeconds = [double]::Parse((Get-Setting 'EditorHangSeconds' '90'), [Globalization.CultureInfo]::InvariantCulture)
     $noticeFile = Join-Path $NoticeDir "$Owner.txt"
-    $noticeTime = if (Test-Path -LiteralPath $noticeFile) { (Get-Item -LiteralPath $noticeFile).LastWriteTimeUtc } else { $null }
+    $noticeItem = Get-Item -LiteralPath $noticeFile -ErrorAction SilentlyContinue
+    $noticeTime = if ($noticeItem) { $noticeItem.LastWriteTimeUtc } else { $null }
     $logOffset = if ($launch.LogPath -and (Test-Path -LiteralPath $launch.LogPath)) { (Get-Item -LiteralPath $launch.LogPath).Length } else { 0 }
     $began = Get-UtcNow
     $unreadAtStart = (Get-Unread).Messages.Count
@@ -999,8 +1003,9 @@ function Invoke-Wait {
             Exit-Wait 'crashed' "The Editor logged a crash and is exiting. Run status and follow 'When the Editor stops answering' (claim if recover is on); you were likely the last to use it." 4
         }
         # A person stopped or took over the run.
-        if (Test-Path -LiteralPath $noticeFile) {
-            $time = (Get-Item -LiteralPath $noticeFile).LastWriteTimeUtc
+        $noticeItem = Get-Item -LiteralPath $noticeFile -ErrorAction SilentlyContinue
+        if ($noticeItem) {
+            $time = $noticeItem.LastWriteTimeUtc
             if ($null -eq $noticeTime -or $time -gt $noticeTime) {
                 $lines = @((Read-Text $noticeFile) -split "`r?`n" | Where-Object { $_ -ne '' })
                 $kind = if ($lines.Count -gt 0) { $lines[0].Trim() } else { 'stopped' }

@@ -1,5 +1,10 @@
 # Change Log:
 
+## 1.0.7
+- Fix: The AI behind each session is kept in `Logs/AgentCoordination/Agents/<owner>.json` instead of the lock's state in `Temp/`, which a restart or a crash recovery wiped, so every session showed as Other AI afterwards. Records last a week from when they were last written
+- Fix: `unity-recovery.ps1 wait` no longer stops with an error when the Editor's heartbeat file is being replaced at the moment it reads it
+- Fix: A session that has only claimed files shows its AI. The edit guard's hook records the AI once it knows the session: the one its hook file names (Gemini, Codex, Kiro and Antigravity registrations now pass `-Agent`), or, for `.claude/settings.local.json`, one told from the call (Claude, Cursor)
+
 ## 1.0.6
 - New: `unity-recovery.ps1 restart -Owner <session>` restarts a running Editor on purpose with the arguments it was started with. The Editor refuses while play mode is on, the lock is held, scripts are compiling, a scene has unsaved changes or another session's edit claim is fresh; otherwise it tells every session and quits normally, and the script starts it again. `status` reads `starting` meanwhile, and other sessions' `wait` ends with `restarted` rather than `quit` or `crashed`
 - Change: The rules say to restart the Editor only with `restart`, and only when the user asks

@@ -95,13 +95,13 @@ namespace AgentCoordination
             {
                 outcomes[".gemini/settings.json"] = SyncJson(project, ".gemini/settings.json", isOn, shouldWrite, root =>
                     SetHookGroup(root, new[] { "hooks", "BeforeTool" }, isOn,
-                        Group("write_file|replace|run_shell_command", Command(relative), timeout: 10000)));
+                        Group("write_file|replace|run_shell_command", Command(relative, agent: "Gemini"), timeout: 10000)));
             }
             if (Directory.Exists(Path.Combine(project, ".codex")))
             {
                 outcomes[".codex/hooks.json"] = SyncJson(project, ".codex/hooks.json", isOn, shouldWrite, root =>
                     SetHookGroup(root, new[] { "hooks", "PreToolUse" }, isOn,
-                        Group("apply_patch|Edit|Write|Bash|shell|exec_command", Command(relative), timeout: 10)));
+                        Group("apply_patch|Edit|Write|Bash|shell|exec_command", Command(relative, agent: "Codex"), timeout: 10)));
             }
             if (Directory.Exists(Path.Combine(project, ".agents")))
             {
@@ -112,7 +112,7 @@ namespace AgentCoordination
                     if (isOn)
                     {
                         var events = new MiniJson.Object();
-                        events["PreToolUse"] = new List<object> { Group("write_file|edit_file|replace_file_content|multi_replace_file_content|run_command", Command(relative), timeout: 10) };
+                        events["PreToolUse"] = new List<object> { Group("write_file|edit_file|replace_file_content|multi_replace_file_content|run_command", Command(relative, agent: "Antigravity"), timeout: 10) };
                         root[k_HookName] = events;
                     }
                     return MiniJson.Write(root) != before;
@@ -133,13 +133,16 @@ namespace AgentCoordination
             return outcomes;
         }
 
-        // The command a hook runs: PowerShell with the guard script, in hook mode (precommit for git).
-        internal static string Command(string scriptPath, string mode = "hook")
+        // The command a hook runs: PowerShell with the guard script, in hook mode (precommit for git). A tool with a hook
+        // file of its own names its AI (-Agent), so the guard can record it; .claude/settings.local.json is shared by
+        // several AIs, so there the guard tells them apart by the call.
+        internal static string Command(string scriptPath, string mode = "hook", string agent = null)
         {
             string path = scriptPath.Replace('\\', '/');
+            string named = agent == null ? "" : $" -Agent {agent}";
             return Application.platform == RuntimePlatform.WindowsEditor
-                ? $"powershell -NoProfile -ExecutionPolicy Bypass -File \"{path}\" {mode}"
-                : $"pwsh -NoProfile -File \"{path}\" {mode}";
+                ? $"powershell -NoProfile -ExecutionPolicy Bypass -File \"{path}\" {mode}{named}"
+                : $"pwsh -NoProfile -File \"{path}\" {mode}{named}";
         }
 
         static MiniJson.Object Group(string matcher, string command, int timeout)
@@ -264,7 +267,7 @@ namespace AgentCoordination
             }
             var action = new MiniJson.Object();
             action["type"] = "command";
-            action["command"] = Command(relative);
+            action["command"] = Command(relative, agent: "Kiro");
             var hook = new MiniJson.Object();
             hook["name"] = k_HookName;
             hook["trigger"] = "PreToolUse";

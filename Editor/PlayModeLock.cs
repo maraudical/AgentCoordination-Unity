@@ -83,7 +83,6 @@ namespace AgentCoordination
         {
             public Holder Holder = new Holder();
             public List<Waiter> Queue = new List<Waiter>();
-            public List<OwnerAgent> Agents = new List<OwnerAgent>();
             public List<OwnerRefresh> Refreshed = new List<OwnerRefresh>();
 
             public bool IsHeld => !string.IsNullOrEmpty(Holder?.Owner);
@@ -498,7 +497,6 @@ namespace AgentCoordination
             if (string.IsNullOrEmpty(state.Holder.Place?.Owner))
                 state.Holder.Place = new Waiter { Owner = state.Holder.Owner, Purpose = state.Holder.Purpose };
             state.Queue ??= new List<Waiter>();
-            state.Agents ??= new List<OwnerAgent>();
 
             long now = DateTime.UtcNow.Ticks;
             if (state.Queue.RemoveAll(w => string.IsNullOrEmpty(w.Owner) || now >= w.ExpiresUtcTicks) > 0)

@@ -14,7 +14,10 @@ sharing this Unity project is editing. This script turns them from a request int
                                         (.agents/hooks.json) call it; the package registers it in each tool's own file.
                                         It learns which session is which owner from the session writing (or touching)
                                         its own claim file. Exit 2 refuses (Antigravity: a deny decision on stdout);
-                                        anything that goes wrong in the script itself lets the edit through.
+                                        anything that goes wrong in the script itself lets the edit through. Once it
+                                        knows the session, it records its AI in Logs/AgentCoordination/Agents (the one
+                                        -Agent names, which a tool's own hook file passes, or else one told from the
+                                        call), so the Play Mode Queue shows it for a session that has only claimed files.
   check    -Owner <session> -Paths <p1,p2,...>
                                         For agents with no hook: exit 0 when the paths are free for you, 3 (with who
                                         has them) when another session's fresh claim covers one.
@@ -28,6 +31,7 @@ param(
     [string]$Command,
     [string]$Owner = $env:AGENT_COORDINATION_OWNER,
     [string[]]$Paths = @(),
+    [string]$Agent = '',
     [string]$Project = ''
 )
 
@@ -245,6 +249,42 @@ function Get-ClaimWriter([string[]]$WrittenPaths, [string]$Command) {
     return $null
 }
 
+# The AI making a hook call: the one the hook's registration names (-Agent), or else one told from the call itself
+# (.claude/settings.local.json is run by several AIs). Named says which of the two it was.
+function Get-HookAgent($Call, [ref]$Named) {
+    $Named.Value = [bool]$Agent
+    if ($Agent) { return $Agent }
+    if ($Call.cursor_version) { return 'Cursor' }
+    if ([string]$Call.transcript_path -match '[\\/]\.claude[\\/]') { return 'Claude' }
+    return $null
+}
+
+# Records which AI is behind a session in Logs/AgentCoordination/Agents/<owner>.json (read by the Editor, see
+# AgentRecords.cs), outside Temp so it outlives a restart. An AI the session named itself is never replaced by one told
+# from the call, and an unchanged record is rewritten at most hourly.
+function Save-Agent([string]$Root, [string]$Who, [string]$AI, [bool]$IsNamed) {
+    if (-not $Who -or -not $AI) { return }
+    $safe = $Who
+    foreach ($c in [IO.Path]::GetInvalidFileNameChars()) { $safe = $safe.Replace([string]$c, '-') }
+    $folder = Join-Path $Root 'Logs/AgentCoordination/Agents'
+    $path = Join-Path $folder "$safe.json"
+    $now = [DateTime]::UtcNow.Ticks
+    if (Test-Path -LiteralPath $path) {
+        try {
+            $known = [IO.File]::ReadAllText($path) | ConvertFrom-Json
+            if ($known.Owner -eq $Who) {
+                if (-not $IsNamed -and -not $known.IsDetected) { return }
+                if ($known.Agent -eq $AI -and [bool]$known.IsDetected -eq (-not $IsNamed) -and ($now - [long]$known.NamedUtcTicks) -lt [TimeSpan]::TicksPerHour) { return }
+            }
+        } catch { }
+    }
+    New-Item -ItemType Directory -Force -Path $folder | Out-Null
+    $json = [ordered]@{ Owner = $Who; Agent = $AI; NamedUtcTicks = $now; IsDetected = (-not $IsNamed) } | ConvertTo-Json
+    $temporary = "$path.$PID.tmp"
+    [IO.File]::WriteAllText($temporary, $json)
+    Move-Item -LiteralPath $temporary -Destination $path -Force
+}
+
 function Exit-Deny([string]$Reason, [bool]$IsJsonDecision) {
     if ($IsJsonDecision) {
         # Antigravity reads a decision on stdout and lets any non-zero exit through.
@@ -298,6 +338,10 @@ function Invoke-Hook {
         if (-not $self -and (Test-Path -LiteralPath $sessionFile)) { $self = ([IO.File]::ReadAllText($sessionFile)).Trim() }
     }
     if (-not $self -and $writer) { $self = $writer }
+    try {
+        $isNamed = $false
+        Save-Agent $root $self (Get-HookAgent $call ([ref]$isNamed)) $isNamed
+    } catch { }
 
     $projectPaths = @($written | ForEach-Object { ConvertTo-ProjectPath $_ $root $workingFolder } | Where-Object { $_ })
     if ($projectPaths.Count -eq 0) { exit 0 }

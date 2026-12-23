@@ -56,8 +56,9 @@ How it fits together:
 
 The toolbar pill and the Play Mode Queue window pick the AI in this order:
 
-1. The `agent:` argument of `TryRun`, `TryAcquire`, `TryRunTests` or `SharedRefresh.TryRefresh`. It's remembered per owner for a day. Any name works: one without an icon ("Mistral") is shown by that name with the grey robot.
-2. For a call made over Unity's MCP bridge, the connected AI apps, when they are all the same AI.
+1. The `agent:` argument of `TryRun`, `TryAcquire`, `TryRunTests` or `SharedRefresh.TryRefresh`. Any name works: one without an icon ("Mistral") is shown by that name with the grey robot.
+2. For a call made over Unity's MCP bridge, the connected AI apps, when they are all the same AI. For a session that has only claimed files, the edit guard's hook: the AI its hook file names, or one told from the call (Claude, Cursor).
+   What's learnt is kept per owner in `Logs/AgentCoordination/Agents/<owner>.json`, outside `Temp/`, so it outlives a restart or a crash; a record goes a week after it was last written, and a named AI is never replaced by a detected one.
 3. An AI's name in the owner name ("claude-tests").
 4. Otherwise: a grey robot ("Other AI"), and nothing for a person's own run.
 

@@ -44,17 +44,6 @@ namespace AgentCoordination
             public override string ToString() => Name;
         }
 
-        // An owner and its AI, remembered in the lock's state file.
-        [Serializable]
-        sealed class OwnerAgent
-        {
-            public string Owner;
-            public string Agent;
-            public long NamedUtcTicks;
-            // True when worked out from the call rather than named by the caller; a named one is never replaced by it.
-            public bool IsDetected;
-        }
-
         /// <summary>Where the agent icons are: <c>&lt;icon&gt;-light.png</c> and <c>&lt;icon&gt;-dark.png</c> for the two Editor skins, or one <c>&lt;icon&gt;.png</c> for both.</summary>
         public static string AgentIconFolder => EditorFolder + "/Icons/Agents";
 
@@ -105,9 +94,6 @@ namespace AgentCoordination
         /// <summary>Any AI without an icon of its own.</summary>
         public static readonly Agent OtherAgent = new Agent("Other AI", "other");
 
-        // How long an owner's named agent is remembered after it last said so.
-        const double k_AgentMemoryHours = 24;
-
         static readonly Dictionary<string, Texture2D> s_AgentIcons = new Dictionary<string, Texture2D>();
 
         /// <summary>
@@ -150,7 +136,7 @@ namespace AgentCoordination
         // Also gives the AI's name to show (what the caller named it, for one without an icon) and how it was told.
         static Agent AgentOf(State state, string owner, out string name, out string how)
         {
-            var known = state.Agents.Find(a => a.Owner == owner);
+            var known = AgentRecords.Find(owner);
             var guessed = IdentifyAgent(owner);
             // An AI that couldn't be told apart when it called is better told by an AI's name in its session name.
             if (known != null && known.IsDetected && guessed != null && IdentifyAgent(known.Agent) == null)
@@ -232,23 +218,19 @@ namespace AgentCoordination
         {
             if (IdentifyAgent(owner) != null)
                 return true;
-            var known = Load().Agents.Find(a => a.Owner == owner);
+            var known = AgentRecords.Find(owner);
             return known is { IsDetected: false } && !string.IsNullOrWhiteSpace(known.Agent);
         }
 
         static void NoteAgent(string owner, string agent, bool isDetected)
         {
-            var state = Load();
-            var known = state.Agents.Find(a => a.Owner == owner);
+            var known = AgentRecords.Find(owner);
             if (isDetected && known is { IsDetected: false })
                 return;
             if (known != null && known.Agent == agent && known.IsDetected == isDetected
                 && DateTime.UtcNow.Ticks - known.NamedUtcTicks < TimeSpan.TicksPerHour)
                 return;
-            long oldest = DateTime.UtcNow.AddHours(-k_AgentMemoryHours).Ticks;
-            state.Agents.RemoveAll(a => a.Owner == owner || a.NamedUtcTicks < oldest);
-            state.Agents.Add(new OwnerAgent { Owner = owner, Agent = agent, NamedUtcTicks = DateTime.UtcNow.Ticks, IsDetected = isDetected });
-            Save(state);
+            AgentRecords.Write(new AgentRecords.Record { Owner = owner, Agent = agent, NamedUtcTicks = DateTime.UtcNow.Ticks, IsDetected = isDetected });
         }
 
         /// <summary>
