@@ -1,5 +1,9 @@
 # Change Log:
 
+## 1.0.6
+- New: `unity-recovery.ps1 restart -Owner <session>` restarts a running Editor on purpose with the arguments it was started with. The Editor refuses while play mode is on, the lock is held, scripts are compiling, a scene has unsaved changes or another session's edit claim is fresh; otherwise it tells every session and quits normally, and the script starts it again. `status` reads `starting` meanwhile, and other sessions' `wait` ends with `restarted` rather than `quit` or `crashed`
+- Change: The rules say to restart the Editor only with `restart`, and only when the user asks
+
 ## 1.0.5
 - Change: An edit claim holds a refresh back only while a script it covers has changed on disk, isn't imported yet and was written within the claim lifetime. Editing is read from the scripts, not the claim: a claim on scripts not written yet, or one kept fresh by a forgotten keep-alive after its edits are done, no longer stalls everyone's recompiles and runs
 - Change: The rules ask agents not to run background loops that touch their claim

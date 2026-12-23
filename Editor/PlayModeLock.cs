@@ -620,6 +620,7 @@ namespace AgentCoordination
             s_NextWatch = EditorApplication.timeSinceStartup + 0.5;
 
             HandleStopRequests();
+            HandleRestartRequests();
             var state = Load();
             bool isPlaying = EditorApplication.isPlayingOrWillChangePlaymode;
             if (TryKeepWaitingInLine(state) | WaitingLine.TryRaiseWaiting(state.Queue, DateTime.UtcNow, CoordinationSettings.PriorityRaiseMinutes))

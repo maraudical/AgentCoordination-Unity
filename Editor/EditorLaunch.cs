@@ -38,6 +38,9 @@ namespace AgentCoordination
             public string LogPath;
             public string UnityVersion;
             public bool QuitCleanly;
+            // Set by a restart an agent asked for (unity-recovery.ps1 restart): who, and when (UTC, round-trip format).
+            public string RestartBy;
+            public string RestartUtc;
         }
 
         /// <summary>Records this Editor's start, from each load of the scripts on. Unity calls this; don't call it.</summary>
@@ -72,7 +75,19 @@ namespace AgentCoordination
             }
         }
 
-        static void MarkQuitCleanly()
+        /// <summary>Notes that <paramref name="owner"/> is restarting this Editor, so its quitting isn't taken for a person
+        /// closing it or a crash.</summary>
+        internal static void MarkRestarting(string owner)
+        {
+            var record = Load();
+            if (record == null)
+                return;
+            record.RestartBy = owner;
+            record.RestartUtc = DateTime.UtcNow.ToString("o");
+            Save(record);
+        }
+
+        internal static void MarkQuitCleanly()
         {
             var record = Load();
             if (record == null)

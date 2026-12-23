@@ -35,6 +35,13 @@ way it was started.
                                         go into the crash folder first (scene-backup), and scripts that don't compile are
                                         ignored rather than opening Safe Mode, where the packages agents work through
                                         aren't loaded. A prompt that comes up all the same is answered the same way.
+  restart  -Owner <session>             Restart a running Editor on purpose, with the arguments it was started with (never
+                                        EditorApplication.OpenProject or killing it: those drop them). The Editor refuses
+                                        while play mode is on, a session holds the lock, scripts are compiling, a scene
+                                        has unsaved changes or another session's edit claim is fresh. Otherwise it tells
+                                        every session, quits normally and is started again; queued runs, test runs and
+                                        refreshes are dropped (a clean quit deletes Temp). Exit 0 restarted, 1 refused
+                                        or not taken.
   reporter -Owner <session> -Cause <agent|person|unity|unknown> [-Folder <crash folder>]
                                         Deal with the Bug Reporter Unity opened for this project's crash, by what caused
                                         it (the claim's holder only). agent: an agent's own mistake, nothing for Unity
@@ -64,7 +71,7 @@ From bash:
 #>
 param(
     [Parameter(Position = 0, Mandatory = $true)]
-    [ValidateSet('status', 'claim', 'touch', 'collect', 'relaunch', 'release', 'wait', 'stop', 'reporter', 'send', 'inbox', 'events', 'answer-prompts')]
+    [ValidateSet('status', 'claim', 'touch', 'collect', 'relaunch', 'restart', 'release', 'wait', 'stop', 'reporter', 'send', 'inbox', 'events', 'answer-prompts')]
     [string]$Command,
     [string]$Owner,
     [string]$Outcome = '',
@@ -213,8 +220,15 @@ function Get-EditorState {
     $launched = Read-Json $LaunchedFile
     if ($null -ne $launched -and (Get-LiveProcess $launched.ProcessId $launched.ProcessStartUtc)) { return 'starting' }
     if (Test-OtherEditorOpen $launch) { return 'starting' }
+    if (Test-Restarting $launch) { return 'starting' }
     if ($launch.QuitCleanly) { return 'quit' }
     return 'crashed'
+}
+
+# True while an agent's restart (restart) of the recorded Editor is under way: asked for within the last 5 minutes.
+function Test-Restarting($Launch) {
+    if (-not $Launch -or -not $Launch.RestartBy -or -not $Launch.RestartUtc) { return $false }
+    try { return ((Get-UtcNow) - (ConvertFrom-Utc $Launch.RestartUtc)).TotalMinutes -lt 5 } catch { return $false }
 }
 
 function Test-ClaimStale($Claim) {
@@ -297,6 +311,7 @@ function Show-Status {
         Write-Output "claim: $($claim.Owner) (since $($claim.ClaimedUtc), touched $($claim.TouchedUtc))"
     }
     Write-Output "attempts since the last recovery: $(Get-AttemptCount)"
+    if ($state -eq 'starting' -and (Test-Restarting $launch)) { Write-Output "restart: asked by $($launch.RestartBy) at $($launch.RestartUtc)" }
     if ($state -eq 'starting') {
         $launched = Read-Json $LaunchedFile
         if ($launched) {
@@ -564,6 +579,79 @@ function Move-SceneBackups {
     return $target
 }
 
+# Starts the recorded Editor again with the arguments it was started with, notes the start in launched.json (status
+# reads starting until its scripts load) and answers Unity's start prompts from a hidden helper. Returns the process.
+function Start-Editor($Launch) {
+    $arguments = @($Launch.Arguments)
+    $hasProject = $false
+    foreach ($arg in $arguments) { if ($arg -match '^-projectpath$') { $hasProject = $true } }
+    if (-not $hasProject) { $arguments = @('-projectPath', $Launch.ProjectPath) + $arguments }
+    if (-not ($arguments -contains '-ignoreCompilerErrors')) { $arguments += '-ignoreCompilerErrors' }
+    $process = Start-Process -FilePath $Launch.ExecutablePath -ArgumentList (Join-Arguments $arguments) -PassThru
+    Write-Json $LaunchedFile @{ ProcessId = $process.Id; ProcessStartUtc = $process.StartTime.ToUniversalTime().ToString('o'); By = $Owner }
+    # Not waited for: it ends by itself once the scripts have loaded.
+    $shell = (Get-Process -Id $PID).Path
+    Start-Process -FilePath $shell -WindowStyle Hidden -WorkingDirectory (Split-Path -Parent $PSCommandPath) -ArgumentList (Join-Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath,
+        'answer-prompts', '-ProcessId', "$($process.Id)", '-Project', $Project))
+    return $process
+}
+
+# Restarts a running Editor on purpose: the Editor checks nothing would be lost, tells every session and quits normally;
+# then it's started again the way it was started.
+function Invoke-Restart {
+    Require-Owner
+    $state = Get-EditorState
+    if ($state -ne 'running') {
+        Write-Output 'refused'
+        Write-Output "The Editor is $state, not running: nothing to restart. If it's down, follow 'When the Editor stops answering'."
+        exit 1
+    }
+    $launch = Read-Json $LaunchFile
+    if (-not $launch.ExecutablePath -or -not (Test-Path -LiteralPath $launch.ExecutablePath)) {
+        Write-Output 'refused'
+        Write-Output "No Editor to start again in $LaunchFile."
+        exit 1
+    }
+    $editor = Get-LiveProcess $launch.ProcessId $launch.ProcessStartUtc
+    $name = $Owner
+    foreach ($c in [IO.Path]::GetInvalidFileNameChars()) { $name = $name.Replace([string]$c, '-') }
+    $folder = Join-Path $Project 'Temp/PlayModeLock.Requests'
+    New-Item -ItemType Directory -Force -Path $folder | Out-Null
+    $request = Join-Path $folder "$name.restart"
+    $answerFile = "$request-answer"
+    Remove-Item -LiteralPath $answerFile -ErrorAction SilentlyContinue
+    [IO.File]::WriteAllText($request, $Owner)
+    $answer = $null
+    for ($i = 0; $i -lt 60 -and -not $answer -and -not $editor.HasExited; $i++) {
+        Start-Sleep -Milliseconds 500
+        if (Test-Path -LiteralPath $answerFile) { $answer = (Read-Text $answerFile).Trim() }
+    }
+    if (-not $answer -and -not $editor.HasExited) {
+        Remove-Item -LiteralPath $request -ErrorAction SilentlyContinue
+        Write-Output 'refused'
+        Write-Output 'The Editor didn''t take the request within 30 s (busy, or a dialog is up; run status). Nothing was done.'
+        exit 1
+    }
+    Remove-Item -LiteralPath $answerFile -ErrorAction SilentlyContinue
+    if ($answer -like 'refused*') {
+        Write-Output 'refused'
+        Write-Output ("The Editor can't restart now: " + ($answer -replace '^refused:\s*', '') + '. Try again once that''s settled.')
+        exit 1
+    }
+    Write-Output "The Editor (process $($editor.Id)) is quitting; every session has been told."
+    if (-not $editor.WaitForExit(180000)) {
+        Write-Output 'stuck'
+        Write-Output 'The Editor hasn''t quit after 3 minutes: a dialog may be waiting for a person. Tell the user; don''t kill it.'
+        exit 1
+    }
+    Start-Sleep -Seconds 2
+    $process = Start-Editor $launch
+    Add-Event 'editor.restarted' $Owner "process $($process.Id)"
+    Write-Output "restarted: process $($process.Id). Status reads starting until the scripts load, then running."
+    Write-Output 'Queued runs, test runs and refreshes were dropped: queue yours again once status reads running.'
+    exit 0
+}
+
 function Invoke-Relaunch {
     Require-Claim
     $state = Get-EditorState
@@ -585,20 +673,9 @@ function Invoke-Relaunch {
             exit 1
         }
     }
-    $arguments = @($launch.Arguments)
-    $hasProject = $false
-    foreach ($arg in $arguments) { if ($arg -match '^-projectpath$') { $hasProject = $true } }
-    if (-not $hasProject) { $arguments = @('-projectPath', $launch.ProjectPath) + $arguments }
-    if (-not ($arguments -contains '-ignoreCompilerErrors')) { $arguments += '-ignoreCompilerErrors' }
     $backups = Move-SceneBackups
-
-    $process = Start-Process -FilePath $launch.ExecutablePath -ArgumentList (Join-Arguments $arguments) -PassThru
-    Write-Json $LaunchedFile @{ ProcessId = $process.Id; ProcessStartUtc = $process.StartTime.ToUniversalTime().ToString('o'); By = $Owner }
+    $process = Start-Editor $launch
     Add-Attempt "relaunched by $Owner (process $($process.Id))"
-    # Not waited for: it ends by itself once the scripts have loaded.
-    $shell = (Get-Process -Id $PID).Path
-    Start-Process -FilePath $shell -WindowStyle Hidden -WorkingDirectory (Split-Path -Parent $PSCommandPath) -ArgumentList (Join-Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath,
-        'answer-prompts', '-ProcessId', "$($process.Id)", '-Project', $Project))
     Write-Output "relaunched: process $($process.Id). Status reads starting until the scripts load, then running; crashed if it goes down again."
     if ($backups) {
         Write-Output "Unity's backups of the open scenes are in $backups (open-scenes.txt has the scenes, 0.backup being the first). Unity makes them each time play mode starts, so they matter only if a scene had unsaved changes at the crash."
@@ -907,6 +984,9 @@ function Invoke-Wait {
         # The Editor went away: closed, crashed, or already started again.
         if (-not (Get-LiveProcess $editorId $editorStart)) {
             $current = Read-Json $LaunchFile
+            if ($current -and $current.ProcessId -eq $editorId -and (Test-Restarting $current)) {
+                Exit-Wait 'restarted' "$($current.RestartBy) is restarting the Editor; your run ended. Wait until status reads running, then queue it again." 4
+            }
             if ($current -and $current.ProcessId -eq $editorId -and $current.QuitCleanly) {
                 Exit-Wait 'quit' 'A person closed the Editor. Tell the user once and wait for it to come back; your run ended.' 4
             }
@@ -1093,6 +1173,7 @@ switch ($Command) {
     'touch' { Invoke-Touch }
     'collect' { Invoke-Collect }
     'relaunch' { Invoke-Relaunch }
+    'restart' { Invoke-Restart }
     'release' { Invoke-Release }
     'wait' { Invoke-Wait }
     'stop' { Invoke-Stop }

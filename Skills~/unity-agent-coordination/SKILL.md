@@ -242,7 +242,8 @@ Keep scratch files out of `Assets/` (anyone's refresh imports them). Move or del
 
 ## When the Editor stops answering
 
-Don't retry in a loop, and never start or kill Unity yourself. Ask the recovery script:
+Don't retry in a loop, and never start or kill Unity yourself. To restart a running Editor when the user asks, use
+`$R restart -Owner "<owner>"`, never `EditorApplication.OpenProject` (it drops the launch arguments). Ask the recovery script:
 
 ```sh
 R='powershell -NoProfile -ExecutionPolicy Bypass -File {{RecoveryScript}}'
