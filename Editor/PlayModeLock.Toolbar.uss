@@ -29,8 +29,3 @@
     white-space: nowrap;
     text-overflow: ellipsis;
 }
-
-/* Something other than playing or testing goes first: the purple of the Play Mode Queue window's block for it. */
-.play-mode-lock--waiting .unity-toolbar-overlay .unity-editor-toolbar-element.unity-toolbar-button {
-    border-color: rgb(165, 110, 240);
-}

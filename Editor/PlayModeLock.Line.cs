@@ -153,6 +153,10 @@ namespace AgentCoordination
             return state.Queue.IndexOf(waiter) + 1;
         }
 
+        // A run that would start by itself but whose code is gone (a script reload dropped it, and its session was told to
+        // call TryRun again): calling it would only hold the line up until the call ran out.
+        static bool IsAwaitingItsCode(Waiter waiter) => waiter.Kind == TurnKind.Run && !HasCode(waiter);
+
         // True when the Editor starts this entry by itself: its run or its tests are waiting here.
         static bool HasCode(Waiter waiter) => waiter.Kind switch
         {
@@ -199,13 +203,14 @@ namespace AgentCoordination
             if ((state.IsHeld && !state.Holder.IsReserved) || EditorApplication.isPlayingOrWillChangePlaymode || AreScriptsLoading)
                 return false;
             var called = state.IsHeld ? state.Holder.Place : null;
-            bool canCalledGo = called != null && CanGo(state, called, out _);
+            bool canCalledGo = called != null && !IsAwaitingItsCode(called) && CanGo(state, called, out _);
             foreach (var waiter in state.Queue)
             {
                 if (canCalledGo && called.Priority <= waiter.Priority)
                     return false;
-                // A person's held Play goes ahead of every run, but it may be the scripts it waits for.
-                if ((IsPlayHeld && waiter.Kind != TurnKind.Refresh) || !CanGo(state, waiter, out _))
+                // A person's held Play goes ahead of every run, but it may be the scripts it waits for. A run whose code
+                // a script reload dropped is passed over, keeping its place, until its session queues it again.
+                if ((IsPlayHeld && waiter.Kind != TurnKind.Refresh) || IsAwaitingItsCode(waiter) || !CanGo(state, waiter, out _))
                     continue;
                 if (waiter.Kind == TurnKind.Refresh)
                 {

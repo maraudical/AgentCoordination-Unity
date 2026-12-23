@@ -97,6 +97,20 @@
     margin-left: 6px;
 }
 
+.play-mode-queue__menu-button {
+    width: 16px;
+    height: 16px;
+    margin: -2px -4px -2px 8px;
+    flex-shrink: 0;
+    border-radius: 3px;
+    opacity: 0.8;
+}
+
+.play-mode-queue__menu-button:hover {
+    opacity: 1;
+    background-color: var(--unity-colors-button-background-hover);
+}
+
 .play-mode-queue__divider {
     width: 1px;
     align-self: stretch;

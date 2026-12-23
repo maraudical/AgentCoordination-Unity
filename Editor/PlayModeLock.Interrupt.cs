@@ -152,10 +152,9 @@ namespace AgentCoordination
 
         // Ends the run: play mode is left, which lets the lock go and calls the next in line (a test run lets go once its
         // last step is over).
-        static void StopAgentRun(Holder holder, string what)
+        static void StopAgentRun(Holder holder, string what, string notice = null)
         {
-            WriteNotice(holder.Owner, StoppedNotice,
-                $"A person stopped your play-mode run{what} at {DateTime.Now:HH:mm}. Stop what you're doing with play mode: ask them in your session why they stopped it, or wait for their go-ahead, before you run anything in play mode again.");
+            WriteNotice(holder.Owner, StoppedNotice, notice ?? StoppedText($"A person stopped your play-mode run{what} at {DateTime.Now:HH:mm}."));
             if (ActiveTests() is { } request)
                 Append(request, "A person stopped play mode during this run; its play-mode results may be missing. Wait for their go-ahead before running again.");
             s_IsStoppedByPerson = true;

@@ -1,5 +1,16 @@
 # Change Log:
 
+## 1.1.0
+- New: The Play Mode Queue window's menu has Play next, Take over, Stop (an agent's run, or the person's own play), and Stop and Clear Queue, which ends what's playing and empties the line. Stopping an agent, and Stop and Clear Queue, ask first
+- New: A menu on each block in the Play Mode Queue window (three dots at the right of its top bar). The block on top offers Play next, Take over and Stop; a block in line offers Play next (move to front), Move up, Move down, Play last (move to back) and Remove from line
+- Change: A session whose run or entry a person ends (Stop, Remove from line, Stop and Clear Queue) gets a `stopped` notice telling it not to queue again but to ask the person why, or to say it was stopped where it can't ask; the rules say the same
+- Fix: A run whose code a script reload dropped is passed over in line, keeping its place, until its session queues it again. Before, it was called with nothing to start, held the line up for the whole turn time and was then dropped
+- Fix: The toolbar pill no longer shows up empty while play mode starts right after a wait
+- Change: The toolbar pill keeps one colour; it no longer turns purple while something is waited on
+- Change: The Windows notification when a person's Play starts comes from Unity (its name and icon, through the Start menu entry Unity's installer adds for the Editor) rather than Windows PowerShell, where that entry exists.
+- Change: The tests icon in the Play Mode Queue window is drawn a touch smaller
+- New: A person icon (light and dark, in the robot's greys) for a person playing, in place of the Play button
+
 ## 1.0.9
 - Change: The choice offered when Play or Stop is pressed during an agent's run is Unity's own dialog again, with Play next, Cancel and Take over (Cancel and closing it leave everything as it is). The package's own window from 1.0.8 is gone, and Stop is no longer offered there. Pressing Play again while Play next is queued takes it out of the line at once, without the dialog
 - Fix: The Play Mode Queue's block for a wait on edits or imports no longer changes its text while a person's Play is held

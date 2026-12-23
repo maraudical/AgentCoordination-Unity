@@ -111,7 +111,8 @@ RunArm(1);
 A person pressing Play is a turn in the same line: your queued run waits and starts by itself afterwards. If a run ends
 without completing, read `Temp/PlayModeLock.Notices/<owner>.txt`:
 
-- `stopped`: the person stopped your run. Ask them why, or wait for their go-ahead, before running again.
+- `stopped`: the person stopped your run, took your entry out of the line, or cleared the line. Don't queue again:
+  ask them why, or wait for their go-ahead. If you can't ask questions, tell them your play-mode work was stopped.
 - `taken-over`: they took play mode over. Call `TryRun` again; you're first in line.
 - `crashed`: the Editor crashed during your run. Read the crash's `diagnosis.md` first.
 - `lost`: a script reload cut your run off; the Editor ended play mode. Run it again.

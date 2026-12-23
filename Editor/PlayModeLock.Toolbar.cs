@@ -25,7 +25,6 @@ namespace AgentCoordination
         // project gives element names elsewhere.
         const string k_ToolbarElementName = "PlayModeLock";
         const string k_ToolbarClass = "play-mode-lock";
-        const string k_ToolbarWaitingClass = "play-mode-lock--waiting";
         // Unity's class on the picture inside the button.
         const string k_ToolbarIconClass = "unity-editor-toolbar-element__icon";
         // Unity's class on the toolbar button itself: the pill, which carries the tooltip.
@@ -53,7 +52,9 @@ namespace AgentCoordination
             s_ToolbarText = ToolbarKey(isActive, text, agent);
             var icon = agent != null ? IconOf(agent) : isActive ? SpinnerIcon : null;
             var content = icon == null ? new MainToolbarContent(text, tooltip) : new MainToolbarContent(text, icon, tooltip);
-            return new MainToolbarButton(content, OnToolbarClicked);
+            // Built hidden when it has nothing to show: the toolbar can rebuild it while the Editor is busy entering play
+            // mode, long before UpdateToolbar runs again, and it would stand there as an empty pill until then.
+            return new MainToolbarButton(content, OnToolbarClicked) { displayed = isActive };
         }
 
         // Rebuilds the button when what it shows changes, and shows or hides it. Called from Watch.
@@ -75,7 +76,6 @@ namespace AgentCoordination
             var button = s_StyledToolbarElement.Q(className: k_ToolbarButtonClass);
             if (button != null && button.tooltip != tooltip)
                 button.tooltip = tooltip;
-            s_StyledToolbarElement.EnableInClassList(k_ToolbarWaitingClass, wait != null);
             // Hidden by its inline display, which the toolbar itself sets when the button is switched on or off (a USS
             // class can't outweigh that), so only while it's switched on: switched off, it's left to the toolbar.
             if (s_ToolbarOverlay is { displayed: true })
@@ -190,6 +190,8 @@ namespace AgentCoordination
         static void RefreshToolbar()
         {
             s_ToolbarText = null;
+            // The rebuilt button is a new element: look for it again at once.
+            s_NextToolbarSearch = 0;
             MainToolbar.Refresh(ToolbarPath);
         }
     }

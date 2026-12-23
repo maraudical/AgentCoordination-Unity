@@ -11,7 +11,7 @@ namespace AgentCoordination
     /// called to take their turn), or the session that goes ahead of the line because it's compiling, editing, saving and so
     /// on, and who is waiting, in order, kept up to date. The layout is in PlayModeQueueWindow.uxml and the styling in PlayModeQueueWindow.uss, beside this script.
     /// </summary>
-    public sealed class PlayModeQueueWindow : EditorWindow
+    public sealed class PlayModeQueueWindow : EditorWindow, IHasCustomMenu
     {
         const string k_MenuPath = "Window/AI/Play Mode Queue";
         const string k_Title = "Play Mode Queue";
@@ -29,6 +29,14 @@ namespace AgentCoordination
         const string k_BlockDraggableClass = "play-mode-queue__block--draggable";
         const string k_BlockDraggingClass = "play-mode-queue__block--dragging";
         const string k_DropIndicatorClass = "play-mode-queue__drop-indicator";
+        const string k_MenuButtonClass = "play-mode-queue__menu-button";
+        const string k_MenuButtonTooltip = "More";
+
+        // The person's actions, worded the same in the window's menu and on the block on top.
+        const string k_PlayNextItem = "Play next";
+        const string k_TakeOverItem = "Take over";
+        const string k_StopItem = "Stop";
+        const string k_StopAndClearItem = "Stop and Clear Queue";
         // How far the pointer moves with the button down before a press becomes a drag.
         const float k_DragThreshold = 4f;
 
@@ -68,6 +76,7 @@ namespace AgentCoordination
             m_LineHeader = rootVisualElement.Q<Label>("lineHeader");
             m_Notice = rootVisualElement.Q<HelpBox>("noticeHelpBox");
             m_NowBlock = new BlockView();
+            m_NowBlock.MenuClicked = ShowNowMenu;
             rootVisualElement.Q("nowContainer").Add(m_NowBlock.Root);
             m_LineBlocks.Clear();
             m_DropIndicator = new VisualElement { pickingMode = PickingMode.Ignore };
@@ -102,6 +111,7 @@ namespace AgentCoordination
             while (m_LineBlocks.Count < rows.Count)
             {
                 var block = new BlockView();
+                block.MenuClicked = anchor => ShowRowMenu(block, anchor);
                 block.Root.RegisterCallback<PointerDownEvent>(e => OnPointerDown(block, e));
                 block.Root.RegisterCallback<PointerMoveEvent>(OnPointerMove);
                 block.Root.RegisterCallback<PointerUpEvent>(OnPointerUp);
@@ -146,6 +156,9 @@ namespace AgentCoordination
         void OnPointerDown(BlockView block, PointerDownEvent e)
         {
             if (e.button != 0 || m_Pressed != null || block.Row is not { IsCalled: false })
+                return;
+            // A press on the block's menu button opens the menu; it doesn't start a drag.
+            if (e.target is VisualElement target && target.ClassListContains(k_MenuButtonClass))
                 return;
             m_Pressed = block;
             m_PressStart = e.position;
@@ -220,15 +233,77 @@ namespace AgentCoordination
             }
             if (!isDropped || dropIndex < 0)
                 return;
-            // Dropped where it was, it stays put, whoever is on top and so missing from the rows around it.
-            if (dropIndex != m_LineBlocks.IndexOf(pressed))
+            PlaceAt(pressed, dropIndex);
+        }
+
+        // Puts a block's entry at dropIndex among the other blocks (0: first, never ahead of a session called already),
+        // with the priority between its new neighbours, as a person placing it: dropped or moved where it was, it stays put.
+        void PlaceAt(BlockView block, int dropIndex)
+        {
+            var others = m_LineBlocks.FindAll(b => b != block);
+            dropIndex = Mathf.Clamp(dropIndex, FirstPlaceFor(block), others.Count);
+            if (dropIndex != m_LineBlocks.IndexOf(block))
             {
-                var others = m_LineBlocks.FindAll(b => b != pressed);
                 var above = dropIndex > 0 ? others[dropIndex - 1].Row : null;
                 var below = dropIndex < others.Count ? others[dropIndex].Row : null;
-                PlayModeLock.PlaceByPerson(pressed.Row.Waiter, LineRow.PriorityBetween(above, below), below?.Waiter);
+                PlayModeLock.PlaceByPerson(block.Row.Waiter, LineRow.PriorityBetween(above, below), below?.Waiter);
             }
             Refresh();
+        }
+
+        // The first place a block can move to: behind a session that's been called already, if there is one.
+        int FirstPlaceFor(BlockView block) =>
+            m_LineBlocks.Count > 0 && m_LineBlocks[0] != block && m_LineBlocks[0].Row.IsCalled ? 1 : 0;
+
+        // The window's own menu (its tab's three dots).
+        public void AddItemsToMenu(GenericMenu menu)
+        {
+            AddNowItems(menu);
+            menu.AddSeparator(string.Empty);
+            AddItem(menu, k_StopAndClearItem, PlayModeLock.CanStopAndClear, false, () => PlayModeLock.StopAndClearByPerson(isConfirmed: false));
+        }
+
+        // What can be done about whatever is going now; Stop asks first when it would stop an agent.
+        void AddNowItems(GenericMenu menu)
+        {
+            AddItem(menu, k_PlayNextItem, PlayModeLock.CanPlayNext, PlayModeLock.IsPlayNextQueued, PlayModeLock.TogglePlayNextByPerson);
+            AddItem(menu, k_TakeOverItem, PlayModeLock.CanTakeOverRun, false, PlayModeLock.TakeOverRunByPerson);
+            AddItem(menu, k_StopItem, PlayModeLock.CanStop, false, () => PlayModeLock.StopByPerson(isConfirmed: false));
+        }
+
+        void AddItem(GenericMenu menu, string name, bool isEnabled, bool isChecked, Action action)
+        {
+            if (isEnabled)
+                menu.AddItem(new GUIContent(name), isChecked, () => { action(); Refresh(); });
+            else
+                menu.AddDisabledItem(new GUIContent(name), isChecked);
+        }
+
+        // The block on top: the same actions on whatever is going now, in Unity's own menu like the window's.
+        void ShowNowMenu(VisualElement anchor)
+        {
+            var menu = new GenericMenu();
+            AddNowItems(menu);
+            menu.DropDown(anchor.worldBound);
+        }
+
+        // A block in line: move it, or take it out of the line.
+        void ShowRowMenu(BlockView block, VisualElement anchor)
+        {
+            if (block.Row is not { } row)
+                return;
+            int index = m_LineBlocks.IndexOf(block);
+            int last = m_LineBlocks.Count - 1;
+            bool canMoveUp = !row.IsCalled && index > FirstPlaceFor(block);
+            bool canMoveDown = !row.IsCalled && index < last;
+            var menu = new GenericMenu();
+            AddItem(menu, "Play next (move to front)", canMoveUp, false, () => PlaceAt(block, 0));
+            AddItem(menu, "Move up", canMoveUp, false, () => PlaceAt(block, index - 1));
+            AddItem(menu, "Move down", canMoveDown, false, () => PlaceAt(block, index + 1));
+            AddItem(menu, "Play last (move to back)", canMoveDown, false, () => PlaceAt(block, last));
+            menu.AddSeparator(string.Empty);
+            AddItem(menu, "Remove from line", true, false, () => PlayModeLock.RemoveByPerson(row.Waiter, row.IsCalled));
+            menu.DropDown(anchor.worldBound);
         }
 
         // A session that goes ahead of the line for something other than playing or testing: what it's doing and for how
@@ -264,7 +339,7 @@ namespace AgentCoordination
             if (holder.IsByHand)
             {
                 return new Block(new Stat("Playing", held, ActionIcons.Playing), new Stat("Ends in", k_NoLimit),
-                    EditorGUIUtility.IconContent("d_PlayButton").image, "A person is playing",
+                    PlayModeLock.PersonIcon, "A person is playing",
                     "Play was pressed in the Editor. Waiting until it has ended.", k_BlockPersonClass);
             }
 
@@ -385,6 +460,9 @@ namespace AgentCoordination
             public readonly VisualElement Root = new();
             /// <summary>Whose place in line it shows (null for the block on top).</summary>
             public LineRow Row;
+            /// <summary>Called with the menu button when it's clicked, to open the block's menu under it.</summary>
+            public Action<VisualElement> MenuClicked;
+            readonly UnityEngine.UIElements.Image m_MenuButton = new();
             readonly VisualElement m_Header = new();
             readonly VisualElement m_First;
             readonly Image m_ActionIcon = new();
@@ -409,6 +487,15 @@ namespace AgentCoordination
                 divider.AddToClassList("play-mode-queue__divider");
                 m_Header.Add(divider);
                 m_Header.Add(StatElement(m_SecondName, m_SecondValue));
+                m_MenuButton.AddToClassList(k_MenuButtonClass);
+                m_MenuButton.image = EditorGUIUtility.IconContent("_Menu").image;
+                m_MenuButton.tooltip = k_MenuButtonTooltip;
+                m_MenuButton.RegisterCallback<ClickEvent>(e =>
+                {
+                    e.StopPropagation();
+                    MenuClicked?.Invoke(m_MenuButton);
+                });
+                m_Header.Add(m_MenuButton);
                 Root.Add(m_Header);
 
                 var body = new VisualElement();

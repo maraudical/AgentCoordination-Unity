@@ -158,6 +158,10 @@ namespace AgentCoordination
             return guessed;
         }
 
+        /// <summary>The icon for a person (playing by hand) in the current Editor skin, in the same greys as the robot.</summary>
+        public static Texture2D PersonIcon =>
+            AssetDatabase.LoadAssetAtPath<Texture2D>($"{AgentIconFolder}/person-{(EditorGUIUtility.isProSkin ? "dark" : "light")}.png");
+
         /// <summary>
         /// The icon for <paramref name="agent"/> in the current Editor skin; the grey robot if its file is missing, or for
         /// no agent at all.

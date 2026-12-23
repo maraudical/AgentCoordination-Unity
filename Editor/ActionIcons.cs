@@ -60,7 +60,12 @@ namespace AgentCoordination
             image.image = texture;
             var offset = OffCentreOf(name, texture);
             image.style.translate = new Translate(Length.Percent(-offset.x * 100f), Length.Percent(-offset.y * 100f));
+            // The tests checklist fills more of its picture than the others do, so it's drawn a touch smaller.
+            float scale = name == Tests ? k_TestsScale : 1f;
+            image.style.scale = new Scale(new Vector2(scale, scale));
         }
+
+        const float k_TestsScale = 0.88f;
 
         /// <summary>The icon's picture for the current Editor skin.</summary>
         internal static Texture Find(string name) => name is Tests or k_Compiling or k_Recompile or k_Lock

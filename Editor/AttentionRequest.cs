@@ -83,20 +83,39 @@ namespace AgentCoordination
             FlashWindowEx(ref info);
         }
 
-        // A toast from Windows PowerShell, under its own app id (an app needs one to show a toast, and the Editor has none).
+        // A toast under the running Editor's own app id, so it shows Unity's name and icon: the Start menu entry Unity's
+        // installer adds for each Editor version, found by its path (an id like "{FOLDERID_ProgramFiles}\Unity\...\Unity.exe",
+        // or the full path). An Editor without one (copied somewhere by hand) falls back to Windows PowerShell's id, since
+        // a toast needs an app id and the Editor has no other. Clicking it does nothing: Windows hands the click to the
+        // Editor, which has no handler for it; the flashing taskbar button is the way back.
         static void ShowWindowsNotification(string title, string message)
         {
             string xml = $"<toast><visual><binding template='ToastGeneric'><text>{SecurityElement.Escape(title)}</text><text>{SecurityElement.Escape(message)}</text></binding></visual></toast>";
-            string script =
-                "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null;" +
-                "[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null;" +
-                "$xml = New-Object Windows.Data.Xml.Dom.XmlDocument;" +
-                $"$xml.LoadXml('{xml.Replace("'", "''")}');" +
-                "$toast = New-Object Windows.UI.Notifications.ToastNotification $xml;" +
-                "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe').Show($toast)";
+            string script = k_ToastScript
+                .Replace("__EDITOR__", EditorApplication.applicationPath.Replace('/', '\\').Replace("'", "''"))
+                .Replace("__XML__", xml.Replace("'", "''"));
             string encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
             Run("powershell", $"-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand {encoded}");
         }
+
+        const string k_ToastScript = @"
+$editor = '__EDITOR__'
+$known = @{ '{6D809377-6AF0-444B-8957-A3773F02200E}' = [Environment]::GetFolderPath('ProgramFiles'); '{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}' = [Environment]::GetFolderPath('ProgramFilesX86') }
+$id = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
+try {
+    foreach ($app in Get-StartApps) {
+        $path = [string]$app.AppID
+        foreach ($folder in $known.Keys) { if ($path.StartsWith($folder)) { $path = $known[$folder] + $path.Substring($folder.Length) } }
+        if ($path -ieq $editor) { $id = $app.AppID; break }
+    }
+} catch { }
+[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
+[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null
+$xml = New-Object Windows.Data.Xml.Dom.XmlDocument
+$xml.LoadXml('__XML__')
+$toast = New-Object Windows.UI.Notifications.ToastNotification $xml
+[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($id).Show($toast)
+";
 
         // ---- macOS ---------------------------------------------------------------------------------------------------
 
