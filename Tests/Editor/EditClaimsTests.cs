@@ -103,6 +103,52 @@ namespace AgentCoordination.Tests
             Assert.That(EditClaims.IsEditing(WrittenAt(refreshed.AddSeconds(30)), refreshed), Is.True);
         }
 
+        static EditClaims.Claim Claiming(string owner, params string[] entries) =>
+            new EditClaims.Claim { Owner = owner, WrittenUtc = DateTime.UtcNow, Entries = new List<string>(entries) };
+
+        static readonly DateTime k_Now = new DateTime(2026, 12, 22, 23, 0, 0, DateTimeKind.Utc);
+
+        static Dictionary<string, DateTime> Written(string path, double minutesAgo) =>
+            new Dictionary<string, DateTime> { [path] = k_Now.AddMinutes(-minutesAgo) };
+
+        [Test]
+        public void AnEditorWithNoChangedScriptsDoesntHoldTheRefresh()
+        {
+            var claims = new[] { Claiming("Physics", "Assets/Scripts/Physics/"), Claiming("Jitter", "Assets/Scripts/Push.cs") };
+            var holding = EditClaims.EditingOwnersOf(claims, Written("Assets/Scripts/Push.cs", 1), k_Now, 20);
+            Assert.That(holding, Is.EqualTo(new[] { "Jitter" }));
+        }
+
+        [Test]
+        public void AnEditorWhoseChangedScriptIsPendingHoldsTheRefresh()
+        {
+            var claims = new[] { Claiming("Physics", "Assets/Scripts/Physics/") };
+            var holding = EditClaims.EditingOwnersOf(claims, Written("Assets/Scripts/Physics/Island.cs", 1), k_Now, 20);
+            Assert.That(holding, Is.EqualTo(new[] { "Physics" }));
+        }
+
+        [Test]
+        public void NothingPendingHoldsNobody()
+        {
+            var claims = new[] { Claiming("Physics", "Assets/") };
+            Assert.That(EditClaims.EditingOwnersOf(claims, new Dictionary<string, DateTime>(), k_Now, 20), Is.Empty);
+        }
+
+        [Test]
+        public void AClaimKeptFreshWithoutWritingItsScriptsDoesntHold()
+        {
+            var claims = new[] { Claiming("Physics", "Assets/") };
+            Assert.That(EditClaims.EditingOwnersOf(claims, Written("Assets/A.cs", 30), k_Now, 20), Is.Empty);
+        }
+
+        [Test]
+        public void AStaleClaimDoesntHoldEvenWithARecentWrite()
+        {
+            var claim = Claiming("Physics", "Assets/");
+            claim.IsStale = true;
+            Assert.That(EditClaims.EditingOwnersOf(new[] { claim }, Written("Assets/A.cs", 1), k_Now, 20), Is.Empty);
+        }
+
         [Test]
         public void AStaleClaimIsNeverEditing() =>
             Assert.That(EditClaims.IsEditing(WrittenAt(DateTime.UtcNow.AddHours(-1), isStale: true), null), Is.False);

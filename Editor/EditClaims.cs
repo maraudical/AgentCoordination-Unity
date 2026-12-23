@@ -168,6 +168,50 @@ namespace AgentCoordination
         }
 
         /// <summary>
+        /// The sessions a refresh taking in <paramref name="paths"/> (scripts changed on disk, not imported yet) waits for:
+        /// owners of fresh claims covering one of them that was written within <see cref="LifetimeMinutes"/>. Activity is
+        /// read from the files, not the claim: touching a claim keeps others off its files, but only writing them holds the
+        /// line, so a claim kept fresh after its edits are done (a forgotten keep-alive) holds nobody back.
+        /// </summary>
+        public static List<string> EditingOwnersOf(IReadOnlyCollection<string> paths)
+        {
+            var writes = new Dictionary<string, DateTime>();
+            foreach (string path in paths)
+            {
+                try
+                {
+                    writes[path] = File.GetLastWriteTimeUtc(path);
+                }
+                catch (IOException)
+                {
+                }
+                catch (UnauthorizedAccessException)
+                {
+                }
+            }
+            return EditingOwnersOf(Read(), writes, DateTime.UtcNow, LifetimeMinutes);
+        }
+
+        internal static List<string> EditingOwnersOf(IEnumerable<Claim> claims, IReadOnlyDictionary<string, DateTime> pendingWrites,
+            DateTime nowUtc, float activeMinutes)
+        {
+            var owners = new List<string>();
+            foreach (var claim in claims)
+            {
+                if (claim.IsStale || owners.Contains(claim.Owner))
+                    continue;
+                foreach (var write in pendingWrites)
+                {
+                    if ((nowUtc - write.Value).TotalMinutes > activeMinutes || !claim.Covers(write.Key))
+                        continue;
+                    owners.Add(claim.Owner);
+                    break;
+                }
+            }
+            return owners;
+        }
+
+        /// <summary>
         /// True when <paramref name="claim"/> says its owner is still editing: it's fresh, and it was written after the
         /// owner's last refresh started (<paramref name="lastRefreshUtc"/>; null when it hasn't had one).
         /// </summary>

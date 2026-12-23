@@ -184,7 +184,7 @@ namespace AgentCoordination
         {
             if (waiter.Kind != TurnKind.Refresh)
                 return !IsEntryHeldBack(state, waiter.Owner, out why);
-            why = SharedRefresh.EditingHoldReason(EditClaims.EditingOwners(), RefreshOwners(state));
+            why = SharedRefresh.EditingHoldReason(EditorsOfPendingScripts(), RefreshOwners(state));
             return why == null;
         }
 

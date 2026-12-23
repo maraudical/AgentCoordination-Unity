@@ -159,7 +159,7 @@ starts by itself. `PlayModeLock.IsEntryHeldBack(out string why)` says which one 
 - **Unsaved scenes.** Unity's "Scene(s) Have Been Modified" dialog would stop the whole Editor until a person answers.
 - **Scripts changed on disk but not imported.** Unity compiles them as play mode starts: someone's half-written change
   would break the compile for everyone, and the reload after a good compile would cut your run off. The lock asks
-  `SharedRefresh` for the refresh, which runs once nobody is still editing.
+  `SharedRefresh` for the refresh, which runs once nobody is still editing the scripts it takes in.
 - **Scripts that don't compile.** Play mode can't start. Fix your own errors first; wait on someone else's.
 - **A compile or import under way.**
 

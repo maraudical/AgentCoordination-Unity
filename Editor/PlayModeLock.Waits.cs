@@ -141,7 +141,7 @@ namespace AgentCoordination
             {
                 // Asking for it says the asker's own edits are done.
                 var asked = RefreshOwners(state);
-                var editing = EditClaims.EditingOwners().Where(o => !asked.Contains(o)).ToList();
+                var editing = EditorsOfPendingScripts().Where(o => !asked.Contains(o)).ToList();
                 return editing.Count == 0 ? null
                     : new Wait(WaitReason.Editing, editing, "Changed files are imported once nobody is still editing.", EditClaims.ExpiryOf(editing));
             }
@@ -196,7 +196,7 @@ namespace AgentCoordination
             if (HasPendingScriptChanges(out string pending))
             {
                 var line = SharedRefresh.Line;
-                var editing = EditClaims.EditingOwners().Where(o => !line.Contains(o)).ToList();
+                var editing = EditorsOfPendingScripts().Where(o => !line.Contains(o)).ToList();
                 return editing.Count > 0
                     ? new Wait(WaitReason.Editing, editing, $"Scripts changed on disk ({pending}) are imported once nobody is still editing.",
                         EditClaims.ExpiryOf(editing))

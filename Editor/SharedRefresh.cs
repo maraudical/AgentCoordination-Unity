@@ -16,7 +16,8 @@ namespace AgentCoordination
     /// </summary>
     /// <remarks>
     /// <para>A session is editing while its edit claim (<c>Temp/EditClaims/&lt;owner&gt;.claim</c>, see
-    /// <see cref="CompileStatus"/>) is fresh: written within <see cref="CompileStatus.ClaimLifetimeMinutes"/>. Asking for a
+    /// <see cref="CompileStatus"/>) is fresh, written within <see cref="CompileStatus.ClaimLifetimeMinutes"/>, and covers a
+    /// script changed on disk, not imported yet and itself written within that time. Asking for a
     /// refresh says the asker's own edits are finished, so the claims of everyone waiting for one don't hold it back; one
     /// refresh then serves them all.</para>
     /// <para>It waits in the play-mode lock's line, by priority like any run (see <see cref="TurnPriority"/>), and so never
@@ -178,8 +179,8 @@ namespace AgentCoordination
 
         /// <summary>
         /// Why sessions still editing hold a refresh back, or null when none does: a fresh claim holds it back, unless its
-        /// owner is in the refresh's line (asking for the refresh says its edits are done). A claim not written since its
-        /// owner's last refresh started isn't fresh editing at all (see <see cref="EditClaims.EditingOwners"/>).
+        /// owner is in the refresh's line (asking for the refresh says its edits are done). Only a claim over a recently
+        /// written script that isn't imported yet counts (see <see cref="EditClaims.EditingOwnersOf(IReadOnlyCollection{string})"/>).
         /// </summary>
         internal static string EditingHoldReason(IEnumerable<string> editing, ICollection<string> line)
         {

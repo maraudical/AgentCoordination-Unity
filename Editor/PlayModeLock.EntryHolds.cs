@@ -33,6 +33,7 @@ namespace AgentCoordination
         static double s_NextPendingCheck;
         static bool s_HasPendingScripts;
         static string s_PendingScripts;
+        static List<string> s_PendingScriptPaths = new List<string>();
 
         /// <summary>
         /// True when play mode, or a test run, can't start cleanly yet, saying why in <paramref name="why"/>: a scene has
@@ -75,6 +76,7 @@ namespace AgentCoordination
             {
                 s_NextPendingCheck = now + k_PendingCheckSeconds;
                 var changed = ChangedScripts(ImportClock.LastImportUtc, ".");
+                s_PendingScriptPaths = changed;
                 s_HasPendingScripts = changed.Count > 0;
                 s_PendingScripts = Describe(changed);
                 if (changed.Count > 0)
@@ -82,6 +84,17 @@ namespace AgentCoordination
             }
             scripts = s_HasPendingScripts ? s_PendingScripts : null;
             return s_HasPendingScripts;
+        }
+
+        /// <summary>
+        /// The sessions still editing that a refresh waits for: those whose fresh claims cover a script changed on disk, not
+        /// imported yet and written recently (see <see cref="EditClaims.EditingOwnersOf(IReadOnlyCollection{string})"/>). One
+        /// that hasn't changed any of its scripts, or stopped writing them a claim lifetime ago, doesn't hold the line back.
+        /// </summary>
+        internal static List<string> EditorsOfPendingScripts()
+        {
+            HasPendingScriptChanges(out _);
+            return EditClaims.EditingOwnersOf(s_PendingScriptPaths);
         }
 
         // Whose scripts were last found changed on disk: the ones a compile is for, once it starts. Kept across the script

@@ -1,5 +1,9 @@
 # Change Log:
 
+## 1.0.5
+- Change: An edit claim holds a refresh back only while a script it covers has changed on disk, isn't imported yet and was written within the claim lifetime. Editing is read from the scripts, not the claim: a claim on scripts not written yet, or one kept fresh by a forgotten keep-alive after its edits are done, no longer stalls everyone's recompiles and runs
+- Change: The rules ask agents not to run background loops that touch their claim
+
 ## 1.0.4
 - Fix: An edit claim left in place after its owner's refresh has run no longer holds everyone's refreshes back. It holds them again once it's written or touched (more edits)
 
