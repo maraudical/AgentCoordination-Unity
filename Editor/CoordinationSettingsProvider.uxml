@@ -63,6 +63,12 @@
                 <ui:Label text="Edit claims (Temp/EditClaims) say what each session is editing. With the guard on, an agent that tries to change a file, prefab, scene or setting another session has claimed is refused and told whose it is, whatever AI it is: Claude Code, GitHub Copilot, Devin / Windsurf and Cursor through .claude/settings.local.json, Gemini CLI, Codex, Kiro and Antigravity through their own hook files, where the project has their folders. The git pre-commit check covers the rest (and people). Only the package's own entry in each file is touched." class="coordination-settings__info" />
                 <ui:Label name="editGuardStatusLabel" class="coordination-settings__info" />
 
+                <ui:Label text="Your Play" class="coordination-settings__section-header" />
+                <ui:VisualElement class="coordination-settings__row">
+                    <ui:Label text="Notify when my Play starts" tooltip="When a Play of yours that waited starts (held while scripts settle, or Play next after an agent's run) and the Editor isn't the app in front: a system notification, and the taskbar button flashes (Windows) or the Dock icon bounces (macOS)." class="coordination-settings__label" />
+                    <ui:Toggle name="notifyWhenPlayStartsToggle" class="coordination-settings__toggle" />
+                </ui:VisualElement>
+
                 <ui:Label text="Timings" class="coordination-settings__section-header" />
                 <ui:Label text="How long the play-mode lock, the line, edit claims and crash recovery wait. Agents' shell commands read these too." class="coordination-settings__info" />
                 <ui:VisualElement class="coordination-settings__row">

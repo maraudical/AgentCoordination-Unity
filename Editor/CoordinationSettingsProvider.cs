@@ -58,6 +58,10 @@ namespace AgentCoordination
             recoverToggle.SetValueWithoutNotify(CoordinationSettings.RecoverFromCrashes);
             recoverToggle.RegisterValueChangedCallback(evt => CoordinationSettings.RecoverFromCrashes = evt.newValue);
 
+            var notifyToggle = root.Q<Toggle>("notifyWhenPlayStartsToggle");
+            notifyToggle.SetValueWithoutNotify(CoordinationSettings.NotifyWhenPlayStarts);
+            notifyToggle.RegisterValueChangedCallback(evt => CoordinationSettings.NotifyWhenPlayStarts = evt.newValue);
+
             root.Q<Button>("showCrashReportsButton").clicked += () =>
             {
                 Directory.CreateDirectory(EditorLaunch.CrashReportFolder);

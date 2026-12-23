@@ -17,6 +17,7 @@ namespace AgentCoordination
 
         [SerializeField] bool m_RecoverFromCrashes;
         [SerializeField] bool m_SuggestBestSettings = true;
+        [SerializeField] bool m_NotifyWhenPlayStarts = true;
         // The Editor's power throttling picked on the settings page (an EditorPower.Throttling name), applied each time the
         // Editor starts; empty until someone picks one, leaving it to the system.
         [SerializeField] string m_EditorThrottling = string.Empty;
@@ -38,6 +39,17 @@ namespace AgentCoordination
         {
             get => instance.m_RecoverFromCrashes;
             set => Set(ref instance.m_RecoverFromCrashes, value);
+        }
+
+        /// <summary>
+        /// When on, a person's Play that waited (held while scripts settle, or Play next after an agent's run) asks for
+        /// their attention as it starts, if the Editor isn't the app in front: a system notification, and the taskbar
+        /// button flashing (Windows) or the Dock icon bouncing (macOS). On by default.
+        /// </summary>
+        public static bool NotifyWhenPlayStarts
+        {
+            get => instance.m_NotifyWhenPlayStarts;
+            set => Set(ref instance.m_NotifyWhenPlayStarts, value);
         }
 
         /// <summary>

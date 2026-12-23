@@ -1,0 +1,38 @@
+.choice-dialog {
+    flex-grow: 1;
+    padding: 12px 14px;
+}
+
+.choice-dialog__message {
+    white-space: normal;
+    -unity-font-style: bold;
+    margin-bottom: 10px;
+}
+
+.choice-dialog__choices {
+    flex-grow: 1;
+}
+
+/* A button with what it does beside it. */
+.choice-dialog__choice {
+    flex-direction: row;
+    align-items: center;
+    margin-bottom: 8px;
+}
+
+.choice-dialog__button {
+    width: 100px;
+    height: 24px;
+    flex-shrink: 0;
+    margin-right: 10px;
+}
+
+.choice-dialog__explanation {
+    flex-shrink: 1;
+    white-space: normal;
+}
+
+.choice-dialog__hint {
+    opacity: 0.7;
+    -unity-text-align: middle-right;
+}

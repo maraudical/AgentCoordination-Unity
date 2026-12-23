@@ -1,5 +1,11 @@
 # Change Log:
 
+## 1.0.8
+- New: While a person's Play waits to start, Unity's spinner turns on the toolbar's Play button, and its tooltip says what it waits for and that pressing again cancels
+- New: **Play next**, offered when Play or Stop is pressed during an agent's run (or test run): the run finishes and the person's Play starts as soon as it ends, ahead of the rest of the line. The choice is a window of the package's own, with Play next, Take over and Stop; closing it chooses nothing
+- New: When a person's Play that waited starts and the Editor isn't in front, a system notification, plus the taskbar button flashing (Windows) or the Dock icon bouncing (macOS); Linux through `notify-send`. Notify when my Play starts in Preferences > AI > Coordination, on by default
+- Fix: A held Play is no longer dropped when the agent's run it waits on lets go of the lock while play mode is still ending
+
 ## 1.0.7
 - Fix: The AI behind each session is kept in `Logs/AgentCoordination/Agents/<owner>.json` instead of the lock's state in `Temp/`, which a restart or a crash recovery wiped, so every session showed as Other AI afterwards. Records last a week from when they were last written
 - Fix: `unity-recovery.ps1 wait` no longer stops with an error when the Editor's heartbeat file is being replaced at the moment it reads it

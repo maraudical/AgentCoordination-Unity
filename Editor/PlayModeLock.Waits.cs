@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
@@ -264,9 +265,9 @@ namespace AgentCoordination
                 return false;
             if (EditorApplication.isPlayingOrWillChangePlaymode)
             {
-                // The agent it waits on has gone into play mode: it waits on. Otherwise a person started play mode some
-                // other way (Ctrl+P, say), and that's the Play they asked for.
-                if (!state.IsHeld || state.Holder.IsReserved || state.Holder.IsByHand)
+                // A person started play mode some other way (Ctrl+P, say): that's the Play they asked for. Otherwise it
+                // waits on: an agent's run in play mode (Play next), or one that has let go of the lock as it leaves.
+                if (state.IsHeld && state.Holder.IsByHand)
                     CancelHeldPlay();
                 return false;
             }
@@ -279,6 +280,8 @@ namespace AgentCoordination
             }
             CancelHeldPlay();
             Debug.Log($"{k_Marker} Starting the held Play.");
+            if (CoordinationSettings.NotifyWhenPlayStarts)
+                AttentionRequest.Request("Play mode is starting", $"The Play you pressed in {Path.GetFileName(Directory.GetCurrentDirectory())} is starting now.");
             EditorApplication.EnterPlaymode();
             return true;
         }

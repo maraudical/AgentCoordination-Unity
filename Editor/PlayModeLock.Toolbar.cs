@@ -67,6 +67,7 @@ namespace AgentCoordination
                 RefreshToolbar();
             FindToolbarElement();
             GuardStopButton();
+            UpdatePlaySpinner(wait);
             if (s_StyledToolbarElement == null)
                 return;
             // The toolbar fills an empty tooltip with its own ("AI in Play Mode", how to drag it), and may set it again
