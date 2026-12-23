@@ -107,8 +107,13 @@
                     <ui:Label text="min" class="coordination-settings__unit" />
                 </ui:VisualElement>
                 <ui:VisualElement class="coordination-settings__row">
-                    <ui:Label text="Editor unresponsive after" tooltip="How long the Editor may stop ticking, outside compiles and imports, before an agent waiting on it is told it's unresponsive: hung, or held by a dialog someone has to answer. Script reloads also pause it, so keep this above your longest reload." class="coordination-settings__label" />
+                    <ui:Label text="Editor unresponsive after" tooltip="How long the Editor may stop ticking, outside compiles and imports, before an agent waiting on it is told it's unresponsive: held by a dialog someone has to answer, or stalled without using the CPU. Script reloads also pause it, so keep this above your longest reload." class="coordination-settings__label" />
                     <ui:FloatField name="editorHangField" class="coordination-settings__number" />
+                    <ui:Label text="s" class="coordination-settings__unit" />
+                </ui:VisualElement>
+                <ui:VisualElement class="coordination-settings__row">
+                    <ui:Label text="Editor busy up to" tooltip="How long the Editor may stop ticking while it's busy, using the CPU (a long frame in a play session, a long editor call), before an agent waiting on it is told it may be stuck in a loop that never ends." class="coordination-settings__label" />
+                    <ui:FloatField name="editorBusyField" class="coordination-settings__number" />
                     <ui:Label text="s" class="coordination-settings__unit" />
                 </ui:VisualElement>
             </ui:VisualElement>

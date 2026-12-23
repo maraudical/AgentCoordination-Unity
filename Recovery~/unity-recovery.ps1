@@ -8,14 +8,18 @@ and marks it when it quits normally. From that, this script tells a crash from a
 first agent to notice take on the recovery while the others wait, gathers the evidence and starts the Editor again the
 way it was started.
 
-  status                                First line: running | starting | crashed | quit | unknown. Then details.
+  status                                First line: running | starting | crashed | quit | unknown. Then details, with an
+                                        "unresponsive:" line while a running Editor isn't ticking (busy, held by a
+                                        dialog, or neither).
                                         crashed includes an Editor that has logged its crash but is still writing the
                                         crash dump before it exits.
   wait     -Owner <session> [-Purpose <text>] [-Turn] [-Marker <text>] [-TimeoutMinutes <n>]
                                         Wait in the background for your play-mode run, test run or turn, and wake up on
                                         whatever ends it. First line: done | turn | stopped | taken-over | lost |
                                         lapsed | requeue | crashed | quit | restarted | hung | message | not-in-line | timeout;
-                                        then what to do. Without -Turn it waits until you've let go of the lock (after
+                                        then what to do. A stalled Editor that's busy (using the CPU: a long frame or
+                                        editor call) is waited on up to "Editor busy up to"; hung is for one held by a
+                                        dialog, one stalled without using the CPU, or one busy past that. Without -Turn it waits until you've let go of the lock (after
                                         your run's finished callback), or until -Marker appears in the Editor log; with
                                         -Turn, until it's your turn in line. Exit 0 done/turn, 1 timeout, 2 not-in-line
                                         or bad arguments, 3 a notice (stopped, taken-over, lost, lapsed or requeue: see
@@ -316,6 +320,20 @@ function Show-Status {
         $launched = Read-Json $LaunchedFile
         if ($launched) {
             foreach ($dialog in Get-Dialogs $launched.ProcessId) { Write-Output "waiting on a dialog: '$($dialog.Current.Name)'" }
+        }
+    }
+    if ($state -eq 'running' -and ((Read-Text $HeartbeatFile).Trim() -as [int]) -eq $launch.ProcessId -and (Read-Text $RefreshStateFile) -notmatch '^refreshing') {
+        $last = Get-LastSignOfLife
+        $hangSeconds = [double]::Parse((Get-Setting 'EditorHangSeconds' '90'), [Globalization.CultureInfo]::InvariantCulture)
+        if ($last -and ((Get-UtcNow) - $last).TotalSeconds -gt $hangSeconds) {
+            $samples = New-Object System.Collections.ArrayList
+            foreach ($i in 1..2) {
+                $cpu = Get-ProcessorSeconds $launch.ProcessId
+                if ($null -ne $cpu) { [void]$samples.Add(@((Get-UtcNow), $cpu)) }
+                if ($i -eq 1) { Start-Sleep -Seconds 2 }
+            }
+            $cause = Get-StallCause $launch.ProcessId (Get-CoresInUse $samples)
+            Write-Output "unresponsive: no tick for $([int]((Get-UtcNow) - $last).TotalSeconds) s, $($cause.Text)$(Get-HolderPhrase)"
         }
     }
     if ($null -ne $launch) {
@@ -937,6 +955,47 @@ function Get-LastSignOfLife {
     return ($times | Sort-Object -Descending | Select-Object -First 1)
 }
 
+# The Editor working this hard or harder, in CPU cores, is busy rather than stuck: a frame or an editor call that takes
+# long keeps at least one core at work (its main thread, or the job workers it waits on), while an Editor held by a
+# dialog or a deadlock sits near zero.
+$BusyCores = 0.3
+
+# The CPU time the process has used, in seconds, or $null once it's gone.
+function Get-ProcessorSeconds([int]$Id) {
+    $process = Get-Process -Id $Id -ErrorAction SilentlyContinue
+    if ($process) { try { return $process.TotalProcessorTime.TotalSeconds } catch { } }
+    return $null
+}
+
+# CPU cores in use between the oldest and newest of $Samples (@(time, CPU seconds) pairs, oldest first), or $null.
+function Get-CoresInUse($Samples) {
+    if ($Samples.Count -lt 2) { return $null }
+    $first = $Samples[0]; $latest = $Samples[$Samples.Count - 1]
+    $seconds = ($latest[0] - $first[0]).TotalSeconds
+    if ($seconds -le 0.5) { return $null }
+    return ($latest[1] - $first[1]) / $seconds
+}
+
+# Why the Editor stopped ticking: Kind 'dialog' (one it has open: Windows only), 'busy' (working, at $BusyCores cores or
+# more) or 'stuck' (neither), with a phrase that says so.
+function Get-StallCause([int]$Id, $Cores) {
+    $dialog = Get-Dialogs $Id | Select-Object -First 1
+    if ($dialog) { return @{ Kind = 'dialog'; Text = "waiting on a dialog, '$($dialog.Current.Name)'" } }
+    if ($null -ne $Cores -and $Cores -ge $BusyCores) {
+        return @{ Kind = 'busy'; Text = ('busy, using {0:0.0} CPU cores' -f $Cores) }
+    }
+    if ($null -eq $Cores) { return @{ Kind = 'stuck'; Text = 'not ticking' } }
+    return @{ Kind = 'stuck'; Text = ('not using the CPU ({0:0.00} cores)' -f $Cores) }
+}
+
+# ", in <holder>'s play session (<purpose>)" when someone holds the play-mode lock, else nothing.
+function Get-HolderPhrase {
+    $lock = Read-Json $LockFile
+    if ($null -eq $lock -or -not $lock.Holder -or -not $lock.Holder.Owner -or $lock.Holder.IsReserved) { return '' }
+    $what = if ($lock.Holder.IsTestRun) { 'test run' } else { 'play session' }
+    return ", in $($lock.Holder.Owner)'s $what ($($lock.Holder.Purpose))"
+}
+
 # True for an entry of $Owner, and of $Purpose when that's given (spaces and line breaks don't matter, as in the Editor).
 function Test-OwnEntry($Item) {
     if (-not $Item -or $Item.Owner -ne $Owner) { return $false }
@@ -971,6 +1030,11 @@ function Invoke-Wait {
     $editorId = $launch.ProcessId
     $editorStart = $launch.ProcessStartUtc
     $hangSeconds = [double]::Parse((Get-Setting 'EditorHangSeconds' '90'), [Globalization.CultureInfo]::InvariantCulture)
+    $busySeconds = [double]::Parse((Get-Setting 'EditorBusySeconds' '600'), [Globalization.CultureInfo]::InvariantCulture)
+    # The Editor's CPU time over the last 20 s or so, to tell a busy Editor from a stuck one; and the last cause found.
+    $cpuSamples = New-Object System.Collections.ArrayList
+    $cause = $null
+    $causeTime = $null
     $noticeFile = Join-Path $NoticeDir "$Owner.txt"
     $noticeItem = Get-Item -LiteralPath $noticeFile -ErrorAction SilentlyContinue
     $noticeTime = if ($noticeItem) { $noticeItem.LastWriteTimeUtc } else { $null }
@@ -985,6 +1049,11 @@ function Invoke-Wait {
 
     while ($true) {
         $now = Get-UtcNow
+        $cpuSeconds = Get-ProcessorSeconds $editorId
+        if ($null -ne $cpuSeconds) {
+            [void]$cpuSamples.Add(@($now, $cpuSeconds))
+            while ($cpuSamples.Count -gt 2 -and ($now - $cpuSamples[0][0]).TotalSeconds -gt 20) { $cpuSamples.RemoveAt(0) }
+        }
         # The Editor went away: closed, crashed, or already started again.
         if (-not (Get-LiveProcess $editorId $editorStart)) {
             $current = Read-Json $LaunchFile
@@ -1046,13 +1115,28 @@ function Invoke-Wait {
         if (-not $place -and -not $hasBeenInLine -and ($now - $began).TotalSeconds -gt 30) {
             Exit-Wait 'not-in-line' "'$Owner' neither holds the play-mode lock nor waits in line$(if ($Purpose) { " for '$Purpose'" }): check the owner name and purpose, or that TryRun queued." 2
         }
-        # The Editor stopped ticking outside a compile or import.
+        # The Editor stopped ticking outside a compile or import. Busy (a long frame, a long editor call) it's waited on
+        # up to the busy limit; held by a dialog, or still without using the CPU, it's reported.
         if (((Read-Text $HeartbeatFile).Trim() -as [int]) -eq $editorId) {
             $refreshing = (Read-Text $RefreshStateFile) -match '^refreshing'
             $last = Get-LastSignOfLife
-            if (-not $refreshing -and $last -and ($now - $last).TotalSeconds -gt $hangSeconds) {
-                Exit-Wait 'hung' "The Editor hasn't ticked for $([int]($now - $last).TotalSeconds) s outside a compile or import: hung, or a dialog is waiting for a person. Run status; don't kill or restart it. If it stays like this, tell the user." 4
-            }
+            # Judged once the CPU has been watched for a few seconds: a wait started during a stall reads it first.
+            $cores = Get-CoresInUse $cpuSamples
+            $isCpuKnown = $null -ne $cores -and ($cpuSamples[$cpuSamples.Count - 1][0] - $cpuSamples[0][0]).TotalSeconds -ge 4
+            if (-not $refreshing -and $last -and ($now - $last).TotalSeconds -gt $hangSeconds -and $isCpuKnown) {
+                $stalled = [int]($now - $last).TotalSeconds
+                if (-not $cause -or ($now - $causeTime).TotalSeconds -ge 10) { $cause = Get-StallCause $editorId $cores; $causeTime = $now }
+                $holder = Get-HolderPhrase
+                if ($cause.Kind -eq 'dialog') {
+                    Exit-Wait 'hung' "The Editor hasn't ticked for $stalled s: it's $($cause.Text)$holder, which a person has to answer. Tell the user; don't kill or restart it." 4
+                }
+                if ($cause.Kind -eq 'busy' -and $stalled -gt $busySeconds) {
+                    Exit-Wait 'hung' "The Editor has been $($cause.Text) for $stalled s without ticking${holder}: a frame or call that long may never end. Run status; don't kill or restart it. Tell the user, and the session whose run it is." 4
+                }
+                if ($cause.Kind -ne 'busy') {
+                    Exit-Wait 'hung' "The Editor hasn't ticked for $stalled s outside a compile or import and is $($cause.Text)${holder}: hung, or a dialog is waiting for a person. Run status; don't kill or restart it. If it stays like this, tell the user." 4
+                }
+            } elseif (-not ($last -and ($now - $last).TotalSeconds -gt $hangSeconds)) { $cause = $null }
         }
         if ($TimeoutMinutes -gt 0 -and ($now - $began).TotalMinutes -gt $TimeoutMinutes) {
             Exit-Wait 'timeout' "Nothing ended the wait in $TimeoutMinutes minutes; check the lock and the log, and wait again if your run is still going." 1

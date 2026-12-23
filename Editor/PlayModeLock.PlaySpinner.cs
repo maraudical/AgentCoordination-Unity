@@ -12,6 +12,9 @@ namespace AgentCoordination
     // each time, so one left over from before a script reload is taken off too.
     public static partial class PlayModeLock
     {
+        // Pixels between the Play icon's edges and the spinner drawn over it.
+        const float k_SpinnerInset = 2f;
+
         const string k_PlaySpinnerName = "agentCoordinationPlaySpinner";
 
         // Called from UpdateToolbar, so twice a second and at once when Play is pressed.
@@ -43,11 +46,12 @@ namespace AgentCoordination
                 spinner.schedule.Execute(() => spinner.image = SpinnerIcon).Every(SpinnerMilliseconds);
             }
             // Where the icon is, which the toolbar may change when it lays itself out again.
+            // A little inside the Play icon's square: the spinner fills its picture more than the icon does.
             var place = icon.layout;
-            spinner.style.left = place.x;
-            spinner.style.top = place.y;
-            spinner.style.width = place.width;
-            spinner.style.height = place.height;
+            spinner.style.left = place.x + k_SpinnerInset;
+            spinner.style.top = place.y + k_SpinnerInset;
+            spinner.style.width = Mathf.Max(0f, place.width - 2f * k_SpinnerInset);
+            spinner.style.height = Mathf.Max(0f, place.height - 2f * k_SpinnerInset);
             icon.style.visibility = Visibility.Hidden;
             string tooltip = isNext
                 ? $"Your Play is next: it starts once {Current?.Owner ?? "this run"}'s run ends. Press Play to cancel it, or to stop or take over the run."

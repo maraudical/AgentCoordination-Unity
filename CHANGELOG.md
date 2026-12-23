@@ -1,5 +1,12 @@
 # Change Log:
 
+## 1.0.9
+- Change: The choice offered when Play or Stop is pressed during an agent's run is Unity's own dialog again, with Play next, Cancel and Take over (Cancel and closing it leave everything as it is). The package's own window from 1.0.8 is gone, and Stop is no longer offered there. Pressing Play again while Play next is queued takes it out of the line at once, without the dialog
+- Fix: The Play Mode Queue's block for a wait on edits or imports no longer changes its text while a person's Play is held
+- Change: The spinner on the Play button is drawn 2 px inside the icon, a little smaller
+- Fix: `wait` no longer reports `hung` while the Editor is only busy. A stall in which the Editor uses the CPU (a frame of a heavy run that takes minutes, a long editor call) is waited on up to the new Editor busy up to setting (10 minutes); `hung` is for an Editor held by a dialog (named, on Windows), one stalled without using the CPU, or one busy past that limit. Its message names the session whose play session it is
+- New: `status` prints an `unresponsive:` line while a running Editor isn't ticking, saying whether it's busy, held by a dialog, or neither
+
 ## 1.0.8
 - New: While a person's Play waits to start, Unity's spinner turns on the toolbar's Play button, and its tooltip says what it waits for and that pressing again cancels
 - New: **Play next**, offered when Play or Stop is pressed during an agent's run (or test run): the run finishes and the person's Play starts as soon as it ends, ahead of the rest of the line. The choice is a window of the package's own, with Play next, Take over and Stop; closing it chooses nothing

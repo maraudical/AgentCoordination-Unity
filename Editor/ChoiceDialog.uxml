@@ -1,7 +1,0 @@
-<ui:UXML xmlns:ui="UnityEngine.UIElements">
-    <ui:VisualElement class="choice-dialog">
-        <ui:Label name="messageLabel" class="choice-dialog__message" />
-        <ui:VisualElement name="choiceList" class="choice-dialog__choices" />
-        <ui:Label text="Close this window to leave it as it is." class="choice-dialog__hint" />
-    </ui:VisualElement>
-</ui:UXML>

@@ -143,16 +143,17 @@ namespace AgentCoordination
                 // Asking for it says the asker's own edits are done.
                 var asked = RefreshOwners(state);
                 var editing = EditorsOfPendingScripts().Where(o => !asked.Contains(o)).ToList();
-                return editing.Count == 0 ? null
-                    : new Wait(WaitReason.Editing, editing, "Changed files are imported once nobody is still editing.", EditClaims.ExpiryOf(editing));
+                HasPendingScriptChanges(out string pending);
+                return editing.Count == 0 ? null : EditingWait(editing, pending);
             }
             if (FindUnsavedWait() is { } unsaved)
                 return unsaved;
             if (NeedsImportFirst(state, waiter.Owner, out _))
             {
                 var refresh = state.Queue.Find(w => w.Kind == TurnKind.Refresh);
+                HasPendingScriptChanges(out string pending);
                 return (refresh == null ? null : FindTurnWait(state, refresh))
-                       ?? new Wait(WaitReason.Importing, refresh == null ? null : new[] { refresh.Owner }, "Files changed on disk have to be imported first.");
+                       ?? ImportWait(refresh == null ? null : new[] { refresh.Owner }, pending);
             }
             return CompileStatus.HasFailed ? FindErrorWait() : null;
         }
@@ -199,12 +200,27 @@ namespace AgentCoordination
                 var line = SharedRefresh.Line;
                 var editing = EditorsOfPendingScripts().Where(o => !line.Contains(o)).ToList();
                 return editing.Count > 0
-                    ? new Wait(WaitReason.Editing, editing, $"Scripts changed on disk ({pending}) are imported once nobody is still editing.",
-                        EditClaims.ExpiryOf(editing))
-                    : new Wait(WaitReason.Importing, line, $"Scripts changed on disk ({pending}) have to be imported first.");
+                    ? EditingWait(editing, pending)
+                    : ImportWait(line, pending);
             }
             return CompileStatus.HasFailed ? FindErrorWait() : null;
         }
+
+        // Sessions still editing scripts that have changed on disk. Worded the same whether a refresh or a person's held
+        // Play is what waits, so the Play Mode Queue's block doesn't change when Play is pressed or let go.
+        static Wait EditingWait(List<string> editing, string pending) =>
+            new Wait(WaitReason.Editing, editing,
+                string.IsNullOrEmpty(pending)
+                    ? "Scripts changed on disk are imported once nobody is still editing."
+                    : $"Scripts changed on disk ({pending}) are imported once nobody is still editing.",
+                EditClaims.ExpiryOf(editing));
+
+        // Changed files still to be imported, worded the same way for the same reason.
+        static Wait ImportWait(IEnumerable<string> owners, string pending) =>
+            new Wait(WaitReason.Importing, owners,
+                string.IsNullOrEmpty(pending)
+                    ? "Files changed on disk have to be imported first."
+                    : $"Scripts changed on disk ({pending}) have to be imported first.");
 
         static IEnumerable<string> DirtySceneClaimants()
         {

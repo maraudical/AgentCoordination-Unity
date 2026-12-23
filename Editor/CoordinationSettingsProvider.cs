@@ -205,6 +205,7 @@ namespace AgentCoordination
             BindNumber(root, "editClaimLifetimeField", CoordinationSettings.EditClaimLifetimeMinutes, v => CoordinationSettings.EditClaimLifetimeMinutes = v);
             BindNumber(root, "recoveryClaimLifetimeField", CoordinationSettings.RecoveryClaimLifetimeMinutes, v => CoordinationSettings.RecoveryClaimLifetimeMinutes = v);
             BindNumber(root, "editorHangField", CoordinationSettings.EditorHangSeconds, v => CoordinationSettings.EditorHangSeconds = v);
+            BindNumber(root, "editorBusyField", CoordinationSettings.EditorBusySeconds, v => CoordinationSettings.EditorBusySeconds = v);
         }
 
         // Saved once the field is left (or Enter pressed), not at every keystroke.

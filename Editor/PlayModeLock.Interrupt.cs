@@ -108,41 +108,45 @@ namespace AgentCoordination
             var agent = AgentOf(Load(), holder.Owner, out string aiName, out _);
             string who = agent != null ? $"{aiName} - {holder.Owner}" : holder.Owner;
             string what = string.IsNullOrWhiteSpace(holder.Purpose) ? string.Empty : $" ({holder.Purpose.Trim()})";
-            bool isPlayNextHeld = IsPlayHeld;
-            var playNext = isPlayNextHeld
-                ? new ChoiceDialog.Choice("Cancel Play next", "Don't play when its run ends after all.")
-                : new ChoiceDialog.Choice("Play next", "Let its run finish. Your Play starts as soon as it ends, ahead of the rest of the line.");
-            var stop = new ChoiceDialog.Choice("Stop", "End its run and let the next in line go. The agent is told to wait for you before it runs again.");
-            var takeOver = new ChoiceDialog.Choice("Take over",
-                "Keep playing as your own play session. The agent's run ends, it goes first in line for when you stop, and it's told to run again.");
-            int choice = holder.IsTestRun
-                ? ChoiceDialog.Ask(k_InterruptTitle, $"{who} is running tests in play mode{what}. A test run can't be taken over: the Test Runner drives its play mode.", playNext, stop)
-                : ChoiceDialog.Ask(k_InterruptTitle, $"{who} is using play mode{what}.", playNext, takeOver, stop);
-            if (choice < 0)
-                return;
-            if (choice == 0)
+            // Pressed again while Play next is queued: it leaves the line at once, without asking.
+            if (IsPlayHeld)
             {
-                if (isPlayNextHeld)
-                {
-                    CancelHeldPlay();
-                    Debug.Log($"{k_Marker} Play next cancelled.");
-                }
-                else
-                {
-                    IsPlayHeld = true;
-                    Debug.Log($"{k_Marker} Play next: your Play starts once '{holder.Owner}''s run ends, ahead of the line. Press Play again to cancel.");
-                }
+                CancelHeldPlay();
+                Debug.Log($"{k_Marker} Play next cancelled.");
+                UpdateToolbar(Load());
+                return;
+            }
+            const string playNext = "Play next";
+            const string playNextText = "Play next: let its run finish. Your Play starts as soon as it ends, ahead of the rest of the line.";
+
+            bool shouldPlayNext, shouldTakeOver;
+            if (holder.IsTestRun)
+            {
+                shouldPlayNext = EditorUtility.DisplayDialog(k_InterruptTitle,
+                    $"{who} is running tests in play mode{what}.\n\n{playNextText}\n\nA test run can't be taken over: the Test Runner drives its play mode.",
+                    playNext, "Cancel");
+                shouldTakeOver = false;
+            }
+            else
+            {
+                // 0 = Play next, 1 = Cancel (also closing the dialog), 2 = Take over.
+                int choice = EditorUtility.DisplayDialogComplex(k_InterruptTitle,
+                    $"{who} is using play mode{what}.\n\n{playNextText}\n\nTake over: keep playing as your own play session. The agent's run ends, it goes first in line for when you stop, and it's told to run again.",
+                    playNext, "Cancel", "Take over");
+                shouldPlayNext = choice == 0;
+                shouldTakeOver = choice == 2;
+            }
+
+            if (shouldPlayNext)
+            {
+                IsPlayHeld = true;
+                Debug.Log($"{k_Marker} Play next: your Play starts once '{holder.Owner}''s run ends, ahead of the line. Press Play again to cancel.");
                 UpdateToolbar(Load());
                 return;
             }
 
             // The dialog waits for the person: the run may have ended meanwhile.
-            if (!IsLockRunPlaying() || Current?.Owner != holder.Owner)
-                return;
-            bool shouldStop = holder.IsTestRun ? choice == 1 : choice == 2;
-            if (shouldStop)
-                StopAgentRun(holder, what);
-            else
+            if (shouldTakeOver && IsLockRunPlaying() && Current?.Owner == holder.Owner)
                 TakeOverAgentRun(holder, what);
         }
 

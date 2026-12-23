@@ -29,6 +29,7 @@ namespace AgentCoordination
         [SerializeField] float m_EditClaimLifetimeMinutes = 20f;
         [SerializeField] float m_RecoveryClaimLifetimeMinutes = 20f;
         [SerializeField] float m_EditorHangSeconds = 90f;
+        [SerializeField] float m_EditorBusySeconds = 600f;
 
         /// <summary>
         /// When on, agents that find the Editor has crashed recover it: the first to notice works out why from the logs,
@@ -127,12 +128,23 @@ namespace AgentCoordination
 
         /// <summary>
         /// How long the Editor may go without ticking (see <see cref="EditorHeartbeat"/>), outside compiles and imports,
-        /// before an agent waiting on it is told it's unresponsive: hung, or held by a dialog a person has to answer.
+        /// before an agent waiting on it is told it's unresponsive: held by a dialog a person has to answer, or stalled
+        /// without using the CPU. An Editor that is busy (using the CPU) is waited on up to <see cref="EditorBusySeconds"/>.
         /// </summary>
         public static float EditorHangSeconds
         {
             get => Mathf.Max(15f, instance.m_EditorHangSeconds);
             set => Set(ref instance.m_EditorHangSeconds, value);
+        }
+
+        /// <summary>
+        /// How long the Editor may go without ticking while it's busy (using the CPU: a long frame in a play session, a
+        /// long editor call) before an agent waiting on it is told it may be stuck in a loop that never ends.
+        /// </summary>
+        public static float EditorBusySeconds
+        {
+            get => Mathf.Max(EditorHangSeconds, instance.m_EditorBusySeconds);
+            set => Set(ref instance.m_EditorBusySeconds, value);
         }
 
         static void Set<T>(ref T field, T value)
