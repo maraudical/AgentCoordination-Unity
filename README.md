@@ -9,10 +9,10 @@
 </p><br>
 
 <p align="center">
-  <img src="Documentation~/Images/toolbar-pills.png" width="434" alt="The toolbar pill: Claude, Gemini, Codex, Cursor and GitHub Copilot sessions playing, and in purple, sessions compiling, importing and editing">
+  <img src="Documentation~/Images/toolbar-pills.png" width="434" alt="The toolbar pill: sessions of Claude, Gemini, Cursor, GitHub Copilot and other AIs playing, testing, compiling, importing and editing">
 </p>
 <p align="center">
-  <img src="Documentation~/Images/play-mode-queue.png" width="434" alt="The Play Mode Queue window: one session playing, the others waiting by priority">
+  <img src="Documentation~/Images/play-mode-queue.png" width="434" alt="The Play Mode Queue window: one session playing, the others waiting by priority, each with a menu">
 </p><br>
 
 # Features
