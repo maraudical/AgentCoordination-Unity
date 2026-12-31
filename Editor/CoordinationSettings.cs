@@ -18,6 +18,7 @@ namespace AgentCoordination
         [SerializeField] bool m_RecoverFromCrashes;
         [SerializeField] bool m_SuggestBestSettings = true;
         [SerializeField] bool m_NotifyWhenPlayStarts = true;
+        [SerializeField] bool m_SaveScenesForRuns = true;
         // The Editor's power throttling picked on the settings page (an EditorPower.Throttling name), applied each time the
         // Editor starts; empty until someone picks one, leaving it to the system.
         [SerializeField] string m_EditorThrottling = string.Empty;
@@ -51,6 +52,17 @@ namespace AgentCoordination
         {
             get => instance.m_NotifyWhenPlayStarts;
             set => Set(ref instance.m_NotifyWhenPlayStarts, value);
+        }
+
+        /// <summary>
+        /// When on, a run, test run or turn in line that waits only because an open scene has unsaved changes gets those
+        /// scenes saved by the play-mode lock, whoever made the changes, as its turn comes, rather than waiting for them to
+        /// be saved. Untitled scenes are never saved. On by default.
+        /// </summary>
+        public static bool SaveScenesForRuns
+        {
+            get => instance.m_SaveScenesForRuns;
+            set => Set(ref instance.m_SaveScenesForRuns, value);
         }
 
         /// <summary>

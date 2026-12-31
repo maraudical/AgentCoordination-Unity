@@ -69,6 +69,13 @@
                     <ui:Toggle name="notifyWhenPlayStartsToggle" class="coordination-settings__toggle" />
                 </ui:VisualElement>
 
+                <ui:Label text="Scenes" class="coordination-settings__section-header" />
+                <ui:VisualElement class="coordination-settings__row">
+                    <ui:Label text="Save open scenes for a run" tooltip="When a run, test run or turn in line waits only because an open scene has unsaved changes, the play-mode lock saves those scenes, whoever made the changes (you included), so the run can start rather than wait for them to be saved. Untitled scenes are never saved: they'd need a file name." class="coordination-settings__label" />
+                    <ui:Toggle name="saveScenesForRunsToggle" class="coordination-settings__toggle" />
+                </ui:VisualElement>
+                <ui:Label text="Off, the line waits until whoever made the changes saves them. Either way the lock never starts play mode or tests over unsaved scenes, where Unity's &quot;Scene(s) Have Been Modified&quot; dialog would stop the Editor for everyone." class="coordination-settings__info" />
+
                 <ui:Label text="Timings" class="coordination-settings__section-header" />
                 <ui:Label text="How long the play-mode lock, the line, edit claims and crash recovery wait. Agents' shell commands read these too." class="coordination-settings__info" />
                 <ui:VisualElement class="coordination-settings__row">

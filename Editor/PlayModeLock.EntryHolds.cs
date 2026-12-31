@@ -41,11 +41,12 @@ namespace AgentCoordination
         /// been imported. The lock isn't given out until it's settled; a called turn waits, and a queued run starts by
         /// itself afterwards. Name <paramref name="owner"/> to count a refresh of its own still in line.
         /// </summary>
-        public static bool IsEntryHeldBack(out string why, string owner = null) => IsEntryHeldBack(Load(), owner, out why);
+        public static bool IsEntryHeldBack(out string why, string owner = null) => IsEntryHeldBack(Load(), owner, out why, maySave: false);
 
-        static bool IsEntryHeldBack(State state, string owner, out string why)
+        // Asked as somebody's turn comes (maySave), unsaved scenes are saved for it when the setting allows.
+        static bool IsEntryHeldBack(State state, string owner, out string why, bool maySave = true)
         {
-            if (HasUnsavedScenes(out string unsaved))
+            if (HasUnsavedScenes(out string unsaved) && !(maySave && TrySaveScenesFor(owner, ref unsaved)))
                 why = $"{unsaved} {k_UnsavedAdvice}";
             else if (EditorApplication.isCompiling || EditorApplication.isUpdating || SharedRefresh.IsRefreshing)
                 why = "scripts are being imported or compiled; play mode starts once that's done";
@@ -58,6 +59,29 @@ namespace AgentCoordination
             else
                 why = null;
             return why != null;
+        }
+
+        // Saves the open scenes with unsaved changes so a turn can start (Save open scenes for a run, Preferences > AI >
+        // Coordination), whoever made the changes. Only in edit mode with nothing importing; an untitled scene, which would
+        // need a file name, is left and still holds the turn back. True when nothing is left unsaved.
+        static bool TrySaveScenesFor(string owner, ref string unsaved)
+        {
+            if (!CoordinationSettings.SaveScenesForRuns || EditorApplication.isPlayingOrWillChangePlaymode
+                || EditorApplication.isCompiling || EditorApplication.isUpdating)
+                return false;
+            for (int i = 0; i < UnityEngine.SceneManagement.SceneManager.sceneCount; i++)
+            {
+                var scene = UnityEngine.SceneManagement.SceneManager.GetSceneAt(i);
+                if (!scene.isLoaded || !scene.isDirty || string.IsNullOrEmpty(scene.path))
+                    continue;
+                if (UnityEditor.SceneManagement.EditorSceneManager.SaveScene(scene))
+                {
+                    string who = string.IsNullOrEmpty(owner) ? "the next in line" : $"'{owner}'";
+                    Debug.Log($"{k_Marker} Saved {scene.path} so {who} can start (Save open scenes for a run is on).");
+                    EventLog.Write("scene.saved-for-run", owner ?? string.Empty, scene.path);
+                }
+            }
+            return !HasUnsavedScenes(out unsaved);
         }
 
         // Whether an owner's run has to wait for a refresh: its own is in line, or any script changed on disk.

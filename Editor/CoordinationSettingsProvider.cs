@@ -62,6 +62,10 @@ namespace AgentCoordination
             notifyToggle.SetValueWithoutNotify(CoordinationSettings.NotifyWhenPlayStarts);
             notifyToggle.RegisterValueChangedCallback(evt => CoordinationSettings.NotifyWhenPlayStarts = evt.newValue);
 
+            var saveScenesToggle = root.Q<Toggle>("saveScenesForRunsToggle");
+            saveScenesToggle.SetValueWithoutNotify(CoordinationSettings.SaveScenesForRuns);
+            saveScenesToggle.RegisterValueChangedCallback(evt => CoordinationSettings.SaveScenesForRuns = evt.newValue);
+
             root.Q<Button>("showCrashReportsButton").clicked += () =>
             {
                 Directory.CreateDirectory(EditorLaunch.CrashReportFolder);

@@ -1,5 +1,9 @@
 # Change Log:
 
+## 1.1.3
+- New: **Save open scenes for a run** in Preferences > AI > Coordination, on by default. A run, test run or turn in line held back only by unsaved scenes gets them saved by the play-mode lock, whoever made the changes, as its turn comes, instead of waiting for whoever made them. Untitled scenes are never saved. Each save is logged (`scene.saved-for-run` in the event log)
+- Change: The rules say the lock saves those scenes, so agents still don't save someone else's scene themselves
+
 ## 1.1.2
 - New: `SceneEdits.TryRun` and `TryRunOnAsset` take `purpose`, `priority`, `priorityReason` and `agent`. Refused because the Editor is busy (play mode, a compile or import, a test run), they then put the caller in the play-mode line by priority and say where, with the `wait -Turn` to start; called again on its turn, the edit runs and is saved in that call and the turn is let go
 - Change: Without those, a busy refusal says how to get a place in line instead of "try again later"
