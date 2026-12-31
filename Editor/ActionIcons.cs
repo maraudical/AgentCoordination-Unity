@@ -17,6 +17,7 @@ namespace AgentCoordination
         public const string Playing = "PlayButton";
         public const string Tests = "tests";
         public const string Called = "StepButton";
+        public const string Paused = "PauseButton";
         const string k_Compiling = "compiling";
         const string k_Recompile = "recompile";
         const string k_Lock = "lock";
@@ -48,6 +49,7 @@ namespace AgentCoordination
             TurnKind.Run => Playing,
             TurnKind.Tests => Tests,
             TurnKind.Refresh => k_Recompile,
+            TurnKind.Pause => Paused,
             _ => k_Lock
         };
 

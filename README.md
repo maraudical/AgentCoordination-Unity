@@ -2,7 +2,7 @@
 <p align="center">
   <a href="https://unity.com/releases/editor/archive"><img src="https://img.shields.io/badge/unity-6000.5%20or%20later-green.svg" alt="Unity 6000.5 or later"></a>
   <a href="./LICENSE.md"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
-  <a href="./package.json"><img src="https://img.shields.io/badge/version-1.1.0-blue" alt="version"></a>
+  <a href="./package.json"><img src="https://img.shields.io/badge/version-1.1.1-blue" alt="version"></a>
 </p>
 <p align="center">
   <strong>Agent Coordination</strong> lets several AI agent sessions and people share one open Unity Editor at the same time, without stepping on each other's play mode, compiles or scenes.
@@ -19,7 +19,7 @@
 - **One play session at a time**, with one line for runs, tests and recompiles that every agent and person shares, **by priority**
 - Runs that **start by themselves** on their turn and end themselves before their lock runs out
 - A **Play Mode Queue** window, and a toolbar pill showing what is going on and whose it is
-- People stay in charge: **Stop** or **Take over** any agent's run, and drag a block to change its priority
+- People stay in charge: **Stop** or **Take over** any agent's run, drag a block to change its priority, and **pause the line** until they say so
 - **Shared refreshes** that wait until nobody is mid-edit, with compile errors traced to the session that claimed the file
 - Play mode waits for scripts to **settle** and for compile errors to be fixed, so nobody's half-written change breaks a run
 - **Crash recovery**: the first agent to notice works out the cause, tells whoever caused it, fixes it and starts the Editor again

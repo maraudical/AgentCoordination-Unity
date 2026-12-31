@@ -26,17 +26,25 @@ namespace AgentCoordination
         const string k_BlockCalledClass = "play-mode-queue__block--called";
         const string k_BlockWaitingClass = "play-mode-queue__block--waiting";
         const string k_BlockFreeClass = "play-mode-queue__block--free";
+        const string k_BlockPausedClass = "play-mode-queue__block--paused";
+        const string k_BlockPauseClass = "play-mode-queue__block--pause";
         const string k_BlockDraggableClass = "play-mode-queue__block--draggable";
         const string k_BlockDraggingClass = "play-mode-queue__block--dragging";
         const string k_DropIndicatorClass = "play-mode-queue__drop-indicator";
         const string k_MenuButtonClass = "play-mode-queue__menu-button";
         const string k_MenuButtonTooltip = "More";
+        // The menu button's three dots as text, drawn larger (the font's own is much smaller than the button's icon) and
+        // moved down to sit level with the words around it.
+        const string k_MenuGlyph = "<voffset=-0.15em><size=160%><b>\u22EE</b></size></voffset>";
 
         // The person's actions, worded the same in the window's menu and on the block on top.
         const string k_PlayNextItem = "Play next";
         const string k_TakeOverItem = "Take over";
         const string k_StopItem = "Stop";
         const string k_StopAndClearItem = "Stop and Clear Queue";
+        const string k_PauseNextItem = "Pause Next";
+        const string k_PauseAfterItem = "Pause After";
+        const string k_UnpauseItem = "Unpause";
         // How far the pointer moves with the button down before a press becomes a drag.
         const float k_DragThreshold = 4f;
 
@@ -97,12 +105,14 @@ namespace AgentCoordination
             var holder = PlayModeLock.Current;
             var queue = PlayModeLock.Queue;
             var wait = PlayModeLock.CurrentWait;
-            m_IsSpinnerShown = wait is { Owner: null };
+            var pausedSince = PlayModeLock.PausedSinceUtc;
+            m_IsSpinnerShown = pausedSince == null && wait is { Owner: null };
 
             var rows = LineRow.Build(holder, queue, wait);
             // Tests are a turn like any other, so they keep their own block even while a held Play waits on them.
             bool isActionShown = wait != null && wait.Reason != PlayModeLock.WaitReason.RunningTests;
-            m_NowBlock.Show(isActionShown ? ActionBlock(wait, holder) : NowBlock(holder));
+            // Paused, the pause is what everyone waits on, whatever else is going (the person playing, say).
+            m_NowBlock.Show(pausedSince is { } since ? PausedBlock(since) : isActionShown ? ActionBlock(wait, holder) : NowBlock(holder));
 
             // A drag is called off when the line changes under it (someone joins, leaves or is called).
             if (m_Pressed != null && (rows.Count != m_LineBlocks.Count || !rows.Exists(r => r.Waiter.Is(m_Pressed.Row.Owner, m_Pressed.Row.Purpose) && !r.IsCalled)))
@@ -141,7 +151,7 @@ namespace AgentCoordination
             SetText(m_LineHeader, rows.Count == 0 ? "In Line" : $"In Line ({rows.Count})");
             SetShown(m_LineEmpty, rows.Count == 0);
 
-            string notice = Notice(holder, queue.Count) ?? string.Empty;
+            string notice = Notice(holder, rows.Count, pausedSince != null) ?? string.Empty;
             if (m_Notice.text != notice)
                 m_Notice.text = notice;
             SetShown(m_Notice, notice.Length > 0);
@@ -260,6 +270,12 @@ namespace AgentCoordination
         {
             AddNowItems(menu);
             menu.AddSeparator(string.Empty);
+            // Pause Next pauses the line once whatever is going now ends (at once when nothing is); checked, it's taken out.
+            if (PlayModeLock.IsPaused)
+                AddItem(menu, k_UnpauseItem, true, false, PlayModeLock.UnpauseByPerson);
+            else
+                AddItem(menu, k_PauseNextItem, true, PlayModeLock.IsPauseNextQueued, () => PlayModeLock.TogglePauseAfterByPerson());
+            menu.AddSeparator(string.Empty);
             AddItem(menu, k_StopAndClearItem, PlayModeLock.CanStopAndClear, false, () => PlayModeLock.StopAndClearByPerson(isConfirmed: false));
         }
 
@@ -283,7 +299,17 @@ namespace AgentCoordination
         void ShowNowMenu(VisualElement anchor)
         {
             var menu = new GenericMenu();
-            AddNowItems(menu);
+            if (PlayModeLock.IsPaused)
+            {
+                // The pause on top has one thing to do.
+                AddItem(menu, k_UnpauseItem, true, false, PlayModeLock.UnpauseByPerson);
+            }
+            else
+            {
+                AddNowItems(menu);
+                menu.AddSeparator(string.Empty);
+                AddItem(menu, k_PauseAfterItem, true, PlayModeLock.IsPauseNextQueued, () => PlayModeLock.TogglePauseAfterByPerson());
+            }
             menu.DropDown(anchor.worldBound);
         }
 
@@ -297,12 +323,23 @@ namespace AgentCoordination
             bool canMoveUp = !row.IsCalled && index > FirstPlaceFor(block);
             bool canMoveDown = !row.IsCalled && index < last;
             var menu = new GenericMenu();
-            AddItem(menu, "Play next (move to front)", canMoveUp, false, () => PlaceAt(block, 0));
+            AddItem(menu, row.IsPause ? "Move to front" : "Play next (move to front)", canMoveUp, false, () => PlaceAt(block, 0));
             AddItem(menu, "Move up", canMoveUp, false, () => PlaceAt(block, index - 1));
             AddItem(menu, "Move down", canMoveDown, false, () => PlaceAt(block, index + 1));
-            AddItem(menu, "Play last (move to back)", canMoveDown, false, () => PlaceAt(block, last));
+            AddItem(menu, row.IsPause ? "Move to back" : "Play last (move to back)", canMoveDown, false, () => PlaceAt(block, last));
             menu.AddSeparator(string.Empty);
-            AddItem(menu, "Remove from line", true, false, () => PlayModeLock.RemoveByPerson(row.Waiter, row.IsCalled));
+            if (row.IsPause)
+            {
+                AddItem(menu, "Remove pause", true, false, () => PlayModeLock.RemovePauseByPerson(row.Waiter));
+            }
+            else
+            {
+                // A pause right behind it, with its priority; checked when there's one there already, which it takes out.
+                AddItem(menu, k_PauseAfterItem, true, PlayModeLock.IsPausedAfter(row.Waiter),
+                    () => PlayModeLock.TogglePauseAfterByPerson(row.Waiter));
+                menu.AddSeparator(string.Empty);
+                AddItem(menu, "Remove from line", true, false, () => PlayModeLock.RemoveByPerson(row.Waiter, row.IsCalled));
+            }
             menu.DropDown(anchor.worldBound);
         }
 
@@ -358,8 +395,21 @@ namespace AgentCoordination
                 holder.Purpose, isPlaying ? k_BlockAgentPlayingClass : null);
         }
 
+        // The line held at the person's pause: nothing in it starts until they unpause.
+        static Block PausedBlock(DateTime sinceUtc)
+        {
+            return new Block(new Stat("Paused", Duration(DateTime.UtcNow - sinceUtc), ActionIcons.Paused), new Stat("Ends in", k_NoLimit),
+                PlayModeLock.PersonIcon, "Paused by user", $"Click the {k_MenuGlyph} menu and select <i>{k_UnpauseItem}</i> to resume.", k_BlockPausedClass);
+        }
+
         static Block RowBlock(LineRow row)
         {
+            if (row.IsPause)
+            {
+                return new Block(new Stat("Priority", $"{row.Waiter.Priority}", ActionIcons.Paused, PriorityTooltip(row.Waiter)),
+                    new Stat("Waiting", Duration(DateTime.UtcNow - row.SinceUtc)), ActionIcons.Find(ActionIcons.Paused),
+                    "Pause", "The line pauses here until you unpause.", k_BlockPauseClass);
+            }
             return new Block(new Stat("Priority", $"{row.Waiter.Priority}", ActionIcons.Of(row.Waiter.Kind), PriorityTooltip(row.Waiter)),
                 new Stat(row.IsCalled ? "Called" : "Waiting", Duration(DateTime.UtcNow - row.SinceUtc)),
                 IconOf(row.Owner), Title(row.Owner), row.Purpose, null);
@@ -381,9 +431,11 @@ namespace AgentCoordination
             return $"{waiter.Priority}: {meaning}.{reason}{raised}";
         }
 
-        // What's holding the line up, when it's a person playing.
-        static string Notice(PlayModeLock.Holder holder, int waiting)
+        // What's holding the line up, when it's a person playing or their pause.
+        static string Notice(PlayModeLock.Holder holder, int waiting, bool isPaused)
         {
+            if (isPaused)
+                return "Nothing in line starts until you unpause (this window's menu, or the block's). You can play and stop as you like meanwhile.";
             if (holder is { IsByHand: true } && waiting > 0)
                 return "The line is waiting for the person playing to stop. The next run starts by itself when they do.";
             return null;
@@ -399,8 +451,10 @@ namespace AgentCoordination
         {
             if (label.text != text)
                 label.text = text;
-            if (hasTooltip && label.tooltip != text)
-                label.tooltip = text;
+            // A tooltip shows rich text tags as they are, so it gets the words alone.
+            string tooltip = hasTooltip ? System.Text.RegularExpressions.Regex.Replace(text, "<[^>]+>", string.Empty) : null;
+            if (hasTooltip && label.tooltip != tooltip)
+                label.tooltip = tooltip;
         }
 
         static void SetShown(VisualElement element, bool isShown)
@@ -455,7 +509,7 @@ namespace AgentCoordination
         // the purpose. Show sets only what differs from what it shows already.
         sealed class BlockView
         {
-            static readonly string[] k_Modifiers = { k_BlockPersonClass, k_BlockAgentPlayingClass, k_BlockCalledClass, k_BlockWaitingClass, k_BlockFreeClass };
+            static readonly string[] k_Modifiers = { k_BlockPersonClass, k_BlockAgentPlayingClass, k_BlockCalledClass, k_BlockWaitingClass, k_BlockFreeClass, k_BlockPausedClass, k_BlockPauseClass };
 
             public readonly VisualElement Root = new();
             /// <summary>Whose place in line it shows (null for the block on top).</summary>

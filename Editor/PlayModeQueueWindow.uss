@@ -39,6 +39,17 @@
     background-color: rgba(165, 110, 240, 0.18);
 }
 
+/* The line paused by a person: nothing in it starts until they unpause. */
+.play-mode-queue__block--paused {
+    border-color: rgb(230, 85, 75);
+    background-color: rgba(230, 85, 75, 0.18);
+}
+
+/* A person's pause waiting in line. */
+.play-mode-queue__block--pause {
+    border-color: rgb(230, 85, 75);
+}
+
 /* Called to take its turn. */
 .play-mode-queue__block--called {
     border-color: rgb(225, 160, 30);

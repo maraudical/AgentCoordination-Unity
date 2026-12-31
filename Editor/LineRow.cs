@@ -24,6 +24,8 @@ namespace AgentCoordination
 
         public string Owner => Waiter.Owner;
         public string Purpose => Waiter.Purpose;
+        /// <summary>True for a person's pause, rather than somebody waiting.</summary>
+        public bool IsPause => Waiter.Kind == TurnKind.Pause;
 
         /// <summary>
         /// The line in order, every entry in it: one of the session <paramref name="wait"/> names stays in its place, with

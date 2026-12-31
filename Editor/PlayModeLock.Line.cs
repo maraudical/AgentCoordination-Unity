@@ -202,12 +202,21 @@ namespace AgentCoordination
         {
             if ((state.IsHeld && !state.Holder.IsReserved) || EditorApplication.isPlayingOrWillChangePlaymode || AreScriptsLoading)
                 return false;
+            if (state.IsPaused)
+                return TryStartPersonsRefresh(state);
             var called = state.IsHeld ? state.Holder.Place : null;
             bool canCalledGo = called != null && !IsAwaitingItsCode(called) && CanGo(state, called, out _);
             foreach (var waiter in state.Queue)
             {
                 if (canCalledGo && called.Priority <= waiter.Priority)
                     return false;
+                // Nobody passes a pause: it's the person's once those ahead of it (whoever was called included) have gone.
+                if (waiter.Kind == TurnKind.Pause)
+                {
+                    if (WaitingLine.IsPauseDue(state.Queue, called != null))
+                        StartPause(state, waiter);
+                    return false;
+                }
                 // A person's held Play goes ahead of every run, but it may be the scripts it waits for. A run whose code
                 // a script reload dropped is passed over, keeping its place, until its session queues it again.
                 if ((IsPlayHeld && waiter.Kind != TurnKind.Refresh) || IsAwaitingItsCode(waiter) || !CanGo(state, waiter, out _))
@@ -265,7 +274,11 @@ namespace AgentCoordination
             if (refresh == null || SharedRefresh.IsRefreshing)
                 return;
             string why;
-            if (state.IsHeld && state.Holder.IsByHand)
+            if (state.IsPaused && refresh.Owner != ByHandOwner)
+                why = "a person paused the line; it refreshes by itself once they unpause";
+            else if (WaitingLine.AheadOfPause(state.Queue).All(w => w != refresh))
+                why = "it's behind a pause a person put in line; it refreshes by itself once they unpause";
+            else if (state.IsHeld && state.Holder.IsByHand)
                 why = "a person is playing by hand (scripts can't reload in play mode); it refreshes by itself when they stop";
             else if (state.IsHeld && !state.Holder.IsReserved)
                 why = $"the play-mode lock is held by {state.Holder.Owner} ({state.Holder.Purpose})";
@@ -282,8 +295,9 @@ namespace AgentCoordination
         // urgent as it is. That says nothing about anybody's edits being done, so it waits for all of them.
         static bool TryAskForScripts(State state)
         {
-            var first = state.IsHeld && state.Holder.IsReserved ? state.Holder.Place : state.Queue.FirstOrDefault(w => w.Kind != TurnKind.Refresh);
-            if (first == null || AreScriptsLoading || HasRefreshWaiting(state) || !HasPendingScriptChanges(out string scripts))
+            var first = state.IsHeld && state.Holder.IsReserved ? state.Holder.Place
+                : WaitingLine.AheadOfPause(state.Queue).FirstOrDefault(w => w.Kind != TurnKind.Refresh);
+            if (state.IsPaused || first == null || AreScriptsLoading || HasRefreshWaiting(state) || !HasPendingScriptChanges(out string scripts))
                 return false;
             var turn = NewTurn(first.Owner, $"Import changed scripts ({scripts})", TurnKind.Refresh, first.Priority, first.PriorityReason);
             turn.IsAutomatic = true;

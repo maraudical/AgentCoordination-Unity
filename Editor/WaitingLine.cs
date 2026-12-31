@@ -93,7 +93,32 @@ namespace AgentCoordination
         /// taken by hand (a refresh is never called, it starts by itself). Null when none outranks it.
         /// </summary>
         public static PlayModeLock.Waiter MoreUrgentThan(List<PlayModeLock.Waiter> line, PlayModeLock.Waiter called) =>
-            line.Find(w => w.Kind != TurnKind.Refresh && w.Priority < called.Priority);
+            AheadOfPause(line).FirstOrDefault(w => w.Kind != TurnKind.Refresh && w.Priority < called.Priority);
+
+        /// <summary>The entries ahead of the first pause in line (all of them when there's none): only those can go.</summary>
+        public static IEnumerable<PlayModeLock.Waiter> AheadOfPause(List<PlayModeLock.Waiter> line) =>
+            line.TakeWhile(w => w.Kind != TurnKind.Pause);
+
+        /// <summary>
+        /// Puts a pause right behind <paramref name="after"/>, with its priority, ahead of whatever came behind it. Left out,
+        /// it goes first in line as P0: next, once whatever is going now ends.
+        /// </summary>
+        public static void AddPause(List<PlayModeLock.Waiter> line, PlayModeLock.Waiter pause, PlayModeLock.Waiter after = null)
+        {
+            line.Remove(pause);
+            if (after == null || !line.Contains(after))
+            {
+                pause.Priority = TurnPriority.P0;
+                line.Insert(0, pause);
+                return;
+            }
+            pause.Priority = after.Priority;
+            line.Insert(line.IndexOf(after) + 1, pause);
+        }
+
+        /// <summary>True when the first entry in line is a pause, and nobody called is still to go ahead of it.</summary>
+        public static bool IsPauseDue(List<PlayModeLock.Waiter> line, bool isAnyoneCalled) =>
+            !isAnyoneCalled && line.Count > 0 && line[0].Kind == TurnKind.Pause;
 
         /// <summary>Who has said their edits are done by asking for a refresh; one asked for on a run's behalf doesn't say so.</summary>
         public static List<string> OwnersDoneEditing(List<PlayModeLock.Waiter> line) =>

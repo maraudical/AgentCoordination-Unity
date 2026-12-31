@@ -84,8 +84,12 @@ namespace AgentCoordination
             public Holder Holder = new Holder();
             public List<Waiter> Queue = new List<Waiter>();
             public List<OwnerRefresh> Refreshed = new List<OwnerRefresh>();
+            /// <summary>The person's pause the line is held at (no owner while it isn't paused).</summary>
+            public Waiter Pause = new Waiter();
+            public long PausedUtcTicks;
 
             public bool IsHeld => !string.IsNullOrEmpty(Holder?.Owner);
+            public bool IsPaused => !string.IsNullOrEmpty(Pause?.Owner);
         }
 
         /// <summary>Where the lock and queue are kept.</summary>
@@ -169,7 +173,9 @@ namespace AgentCoordination
             var own = WaitingLine.Find(state.Queue, owner, turn.Purpose);
 
             string reason = null;
-            if (isOwnTurn)
+            if (state.IsPaused && !isOwnTurn && !isRenewing)
+                reason = k_PausedReason;
+            else if (isOwnTurn)
             {
                 // Called, but it can't start yet: the turn is kept until it can (see Watch).
                 if (EditorApplication.isPlayingOrWillChangePlaymode)
@@ -187,7 +193,9 @@ namespace AgentCoordination
             {
                 // The first in line that isn't less urgent: itself, when nobody is ahead.
                 var ahead = state.Queue.Find(w => w == own || w.Priority <= (own ?? turn).Priority);
-                if (ahead != null && ahead != own)
+                if (ahead is { Kind: TurnKind.Pause })
+                    reason = k_PauseAheadReason;
+                else if (ahead != null && ahead != own)
                     reason = $"'{ahead.Owner}' is ahead in line ({ahead.Priority}, {ahead.Purpose})";
                 else if (EditorApplication.isPlayingOrWillChangePlaymode)
                     reason = "a person is playing by hand; the line moves on by itself when they stop";
@@ -621,7 +629,9 @@ namespace AgentCoordination
             HandleRestartRequests();
             var state = Load();
             bool isPlaying = EditorApplication.isPlayingOrWillChangePlaymode;
-            if (TryKeepWaitingInLine(state) | WaitingLine.TryRaiseWaiting(state.Queue, DateTime.UtcNow, CoordinationSettings.PriorityRaiseMinutes))
+            // Paused, nobody rises by waiting or loses their place: the line goes on as it was once the person unpauses.
+            if (TryKeepWaitingInLine(state) | (state.IsPaused ? TryKeepPlacesWhilePlaying(state)
+                    : WaitingLine.TryRaiseWaiting(state.Queue, DateTime.UtcNow, CoordinationSettings.PriorityRaiseMinutes)))
                 Save(state);
             // A person's Play held until now goes ahead of the line; their turn is taken once play mode is on.
             if (TryStartHeldPlay(state))

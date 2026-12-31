@@ -21,6 +21,7 @@ namespace AgentCoordination
         internal static bool CanStopAndClear =>
             CanStop || (Current is { IsByHand: false }) || Load().Queue.Exists(w => w.Owner != ByHandOwner);
 
+
         /// <summary>True while an agent's run (not a test run) is in play mode: a person can take play mode over from it.</summary>
         internal static bool CanTakeOverRun => IsLockRunPlaying() && Current is { IsTestRun: false };
 
@@ -86,7 +87,10 @@ namespace AgentCoordination
                 return;
             string notice = StoppedText($"A person stopped play mode and cleared the line at {DateTime.Now:HH:mm}.");
             var state = Load();
-            var removed = state.Queue.FindAll(w => w.Owner != ByHandOwner);
+            // The person's own pauses in line go too, with nobody to tell; a pause the line is held at stays.
+            if (state.Queue.RemoveAll(w => w.Kind == TurnKind.Pause) > 0)
+                Save(state);
+            var removed = state.Queue.FindAll(w => w.Owner != ByHandOwner && w.Kind != TurnKind.Pause);
             foreach (var waiter in removed)
                 TakeOutOfLine(waiter.Owner, waiter.Purpose, notice);
             Debug.LogWarning($"{k_Marker} A person cleared the line ({removed.Count} taken out).");
@@ -141,7 +145,9 @@ namespace AgentCoordination
         static bool ConfirmStopAndClear()
         {
             var holder = Current;
-            int waiting = Load().Queue.FindAll(w => w.Owner != ByHandOwner).Select(w => w.Owner).Count();
+            var queue = Load().Queue;
+            int waiting = queue.Count(w => w.Owner != ByHandOwner && w.Kind != TurnKind.Pause);
+            int pauses = queue.Count(w => w.Kind == TurnKind.Pause);
             var lines = new List<string>();
             if (holder is { IsByHand: false })
                 lines.Add($"{WhoOf(holder.Owner)}{WhatOf(holder)} is stopped.");
@@ -149,6 +155,8 @@ namespace AgentCoordination
                 lines.Add("Your play mode ends.");
             if (waiting > 0)
                 lines.Add($"{waiting} {(waiting == 1 ? "entry is" : "entries are")} taken out of the line.");
+            if (pauses > 0)
+                lines.Add($"{pauses} {(pauses == 1 ? "pause is" : "pauses are")} taken out of the line{(IsPaused ? "; the line stays paused until you unpause" : string.Empty)}.");
             lines.Add("Every agent stopped or taken out stops working with play mode and waits for you to say why, or to give it the go-ahead.");
             return EditorUtility.DisplayDialog("Stop and clear the queue?", string.Join("\n\n", lines), "Stop and Clear", "Cancel");
         }

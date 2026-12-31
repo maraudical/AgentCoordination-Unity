@@ -108,6 +108,10 @@ RunArm(1);
 
 ### When a person steps in
 
+A person can also pause the line from the Play Mode Queue window (Pause After an entry, or Pause Next). Once it's
+paused, nothing in line starts, refreshes included, until they unpause; everyone keeps their place, and a message from
+"Play Mode Queue" says so. Don't ask them to unpause or queue again: start your wait again and do other work.
+
 A person pressing Play is a turn in the same line: your queued run waits and starts by itself afterwards. If a run ends
 without completing, read `Temp/PlayModeLock.Notices/<owner>.txt`:
 

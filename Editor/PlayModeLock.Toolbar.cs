@@ -1,3 +1,4 @@
+using System.Linq;
 using UnityEditor;
 using UnityEditor.Overlays;
 using UnityEditor.Toolbars;
@@ -50,7 +51,7 @@ namespace AgentCoordination
         {
             bool isActive = TryGetToolbarText(Load(), out string text, out string tooltip, out var agent);
             s_ToolbarText = ToolbarKey(isActive, text, agent);
-            var icon = agent != null ? IconOf(agent) : isActive ? SpinnerIcon : null;
+            var icon = agent != null ? IconOf(agent) : !isActive ? null : IsShowingPause(Load()) ? ActionIcons.Find(ActionIcons.Paused) as Texture2D : SpinnerIcon;
             var content = icon == null ? new MainToolbarContent(text, tooltip) : new MainToolbarContent(text, icon, tooltip);
             // Built hidden when it has nothing to show: the toolbar can rebuild it while the Editor is busy entering play
             // mode, long before UpdateToolbar runs again, and it would stand there as an empty pill until then.
@@ -147,6 +148,13 @@ namespace AgentCoordination
                 tooltip = $"{wait.Title}{who}.\n{wait.Detail}\n{WhatHappensNext(state)}";
                 return true;
             }
+            // Paused, in edit mode and while the person plays alike, so they don't forget the line is waiting on them.
+            if (IsShowingPause(state))
+            {
+                text = "Paused";
+                tooltip = $"The play-mode line is paused: nothing in it starts until you unpause ({state.Queue.Count(w => w.Kind != TurnKind.Pause)} waiting). Click to unpause.";
+                return true;
+            }
             if (!state.IsHeld || state.Holder.IsReserved || !EditorApplication.isPlayingOrWillChangePlaymode)
                 return false;
             agent = AgentOf(state, state.Holder.Owner, out _, out _);
@@ -162,6 +170,8 @@ namespace AgentCoordination
         {
             if (IsPlayHeld)
                 return "You pressed Play: it starts by itself after this. Press Play again to cancel.";
+            if (!state.IsHeld && state.Queue.Count > 0 && state.Queue[0].Kind == TurnKind.Pause)
+                return "Next: the line pauses, as you asked.";
             string next = state.IsHeld && state.Holder.IsReserved ? state.Holder.Owner : state.Queue.Count > 0 ? state.Queue[0].Owner : null;
             return next == null ? string.Empty : $"Next: {next}.";
         }
@@ -178,6 +188,11 @@ namespace AgentCoordination
             if (CurrentWait is { } wait)
             {
                 OnWaitClicked(wait);
+                return;
+            }
+            if (IsPaused)
+            {
+                OnPausedClicked();
                 return;
             }
             var holder = Current;

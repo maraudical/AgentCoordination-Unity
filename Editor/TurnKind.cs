@@ -10,6 +10,11 @@ namespace AgentCoordination
         /// <summary>A test run that starts by itself (<see cref="PlayModeLock.TryRunTests"/>).</summary>
         Tests,
         /// <summary>Importing what changed on disk and compiling it (<see cref="SharedRefresh.TryRefresh"/>).</summary>
-        Refresh
+        Refresh,
+        /// <summary>
+        /// A pause a person put in line (Play Mode Queue window: Pause After, Pause Next): nothing behind it goes until they
+        /// unpause. Never an agent's.
+        /// </summary>
+        Pause
     }
 }

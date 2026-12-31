@@ -67,6 +67,8 @@ namespace AgentCoordination
                 LogPath = Application.consoleLogPath,
                 UnityVersion = Application.unityVersion
             });
+            // A pause is the person's for this Editor session only: a new Editor starts with the line going.
+            PlayModeLock.ClearPauses("a new Editor started");
             // The last Editor on this project ended without quitting: it crashed (or was killed).
             if (previous != null && !previous.QuitCleanly)
             {

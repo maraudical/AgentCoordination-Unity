@@ -177,6 +177,76 @@ namespace AgentCoordination.Tests
             public List<PlayModeLock.Waiter> Queue;
         }
 
+        [Test]
+        public void PauseNextGoesFirstAsP0()
+        {
+            var line = Line(("A", TurnPriority.P0), ("B", TurnPriority.P2));
+            WaitingLine.AddPause(line, Pause());
+            Assert.That(Owners(line), Is.EqualTo("Pause A B"));
+            Assert.That(line[0].Priority, Is.EqualTo(TurnPriority.P0));
+        }
+
+        [Test]
+        public void PauseAfterSitsRightBehindItsEntryWithItsPriority()
+        {
+            var line = Line(("A", TurnPriority.P1), ("B", TurnPriority.P2), ("C", TurnPriority.P3));
+            WaitingLine.AddPause(line, Pause(), line[0]);
+            Assert.That(Owners(line), Is.EqualTo("A Pause B C"));
+            Assert.That(line[1].Priority, Is.EqualTo(TurnPriority.P1));
+        }
+
+        [Test]
+        public void ANewcomerAsUrgentAsAPauseQueuesBehindIt()
+        {
+            var line = Line(("A", TurnPriority.P2));
+            WaitingLine.AddPause(line, Pause(), line[0]);
+            WaitingLine.Add(line, Entry("B", TurnPriority.P2));
+            WaitingLine.Add(line, Entry("C", TurnPriority.P1));
+            Assert.That(Owners(line), Is.EqualTo("C A Pause B"));
+        }
+
+        [Test]
+        public void NobodyBehindAPauseTakesTheCall()
+        {
+            var line = Line(("A", TurnPriority.P2), ("B", TurnPriority.P1));
+            WaitingLine.AddPause(line, Pause());
+            Assert.That(Owners(line), Is.EqualTo("Pause B A"));
+            Assert.That(WaitingLine.MoreUrgentThan(line, Entry("X", TurnPriority.P3)), Is.Null);
+            Assert.That(WaitingLine.AheadOfPause(line), Is.Empty);
+        }
+
+        [Test]
+        public void APauseIsDueOnceItIsFirstAndNobodyCalledIsStillToGo()
+        {
+            var line = Line(("A", TurnPriority.P2));
+            WaitingLine.AddPause(line, Pause(), line[0]);
+            Assert.That(WaitingLine.IsPauseDue(line, isAnyoneCalled: false), Is.False);
+            line.RemoveAt(0);
+            Assert.That(WaitingLine.IsPauseDue(line, isAnyoneCalled: true), Is.False);
+            Assert.That(WaitingLine.IsPauseDue(line, isAnyoneCalled: false), Is.True);
+        }
+
+        [Test]
+        public void APausePutInLineByAPersonNeverRisesByWaiting()
+        {
+            var line = Line(("A", TurnPriority.P3));
+            WaitingLine.AddPause(line, Pause(), line[0]);
+            Assert.That(WaitingLine.TryRaiseWaiting(line, k_Now.AddHours(1), 5), Is.True);
+            Assert.That(Owners(line), Is.EqualTo("A Pause"));
+            Assert.That(line[1].Priority, Is.EqualTo(TurnPriority.P3));
+        }
+
+        static PlayModeLock.Waiter Pause() => new()
+        {
+            Owner = "Pause",
+            Purpose = "Pause 1",
+            Kind = TurnKind.Pause,
+            IsPriorityByPerson = true,
+            QueuedUtcTicks = k_Now.Ticks,
+            PrioritySinceUtcTicks = k_Now.Ticks,
+            ExpiresUtcTicks = DateTime.MaxValue.Ticks
+        };
+
         static PlayModeLock.Waiter Entry(string owner, TurnPriority priority) => new()
         {
             Owner = owner,

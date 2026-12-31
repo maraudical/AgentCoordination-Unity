@@ -128,11 +128,14 @@ namespace AgentCoordination
                 return FindPlayWait(state);
             if (state.IsHeld && !state.Holder.IsReserved)
                 return state.Holder.IsTestRun ? null : FindHolderWait(state);
+            // Paused, nothing in line waits on anything but the person.
+            if (state.IsPaused)
+                return null;
             // Scripts loading keeps everyone out, whether anyone is in line yet or not.
             if (AreScriptsLoading)
                 return FindScriptWait();
             var first = state.IsHeld ? state.Holder.Place : state.Queue.Count > 0 ? state.Queue[0] : null;
-            return first == null ? null : FindTurnWait(state, first);
+            return first == null || first.Kind == TurnKind.Pause ? null : FindTurnWait(state, first);
         }
 
         // What an entry in line waits on, now that nothing else is going. Null when it could go.

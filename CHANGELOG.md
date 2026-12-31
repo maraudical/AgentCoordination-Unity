@@ -1,5 +1,12 @@
 # Change Log:
 
+## 1.1.1
+- New: Pausing the line. **Pause After** on any block's menu (the person playing included) puts a pause block right behind it, with its priority (P0 and first in line for the block on top); **Pause Next** in the window's menu pauses once whatever is going now ends, or at once. A pause block moves like any other and can be removed. Once it's reached, the block on top reads Paused by user, nothing in line starts (runs, test runs, recompiles) until the person chooses **Unpause**, and they can play and stop as they like meanwhile
+- New: While paused, the toolbar pill reads Paused (click to unpause), every session in line gets a message saying so, places are kept and nothing rises by waiting. A pause lasts through script reloads; a new Editor starts unpaused
+- New: The paused block shows the person icon and reads "Click the ⋮ menu and select *Unpause* to resume", the menu's dots drawn larger and level with the words
+- Change: Block tooltips show a purpose's words without its rich text tags
+- Change: The rules say a paused line isn't a hung Editor: agents wait on without asking the person to unpause or queueing again
+
 ## 1.1.0
 - New: The Play Mode Queue window's menu has Play next, Take over, Stop (an agent's run, or the person's own play), and Stop and Clear Queue, which ends what's playing and empties the line. Stopping an agent, and Stop and Clear Queue, ask first
 - New: A menu on each block in the Play Mode Queue window (three dots at the right of its top bar). The block on top offers Play next, Take over and Stop; a block in line offers Play next (move to front), Move up, Move down, Play last (move to back) and Remove from line
