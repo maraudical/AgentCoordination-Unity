@@ -96,6 +96,7 @@ The recovery script's path in the rules and the skill is filled in for where the
 `EditorSceneManager.SaveOpenScenes` and `AssetDatabase.SaveAssets` save everything open or changed, another session's or a person's half-done work included, and `scene.isDirty` can't say whose changes a scene holds. `SceneEdits` is how agents save:
 
 - `SceneEdits.TryRun(owner, scene or scenePath, edits, out blocker)` refuses a scene that already has unsaved changes, unless the caller says they're its own. It also refuses in play mode, while scripts compile and while someone's tests run. Otherwise it makes the edits as one undo step and saves that scene alone, in the same call. A scene that isn't open is opened alongside the others and closed again. If the edits throw, what can be undone is undone, and nothing is saved.
+- Given a `purpose`, `priority`, `priorityReason` and `agent` as well, `SceneEdits.TryRun` and `TryRunOnAsset` don't only refuse while the Editor is busy (play mode, a compile or import, a test run): they put the caller in the play-mode line, by priority, and the refusal says where and which `wait -Turn` to start. Called again with the same purpose on its turn, the edit runs and is saved in that call and the turn is let go. When the Editor isn't busy the edit runs at once. Without those, a refusal says how to get a place.
 - `SceneEdits.TryRunOnAsset(owner, asset, edits, out blocker)` does the same for one asset, saved with `AssetDatabase.SaveAssetIfDirty`.
 
 ## Edit claims and the edit guard

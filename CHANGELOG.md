@@ -1,5 +1,10 @@
 # Change Log:
 
+## 1.1.2
+- New: `SceneEdits.TryRun` and `TryRunOnAsset` take `purpose`, `priority`, `priorityReason` and `agent`. Refused because the Editor is busy (play mode, a compile or import, a test run), they then put the caller in the play-mode line by priority and say where, with the `wait -Turn` to start; called again on its turn, the edit runs and is saved in that call and the turn is let go
+- Change: Without those, a busy refusal says how to get a place in line instead of "try again later"
+- Change: The rules say a refused scene or asset edit gets a place in line, and never to wait for a free Editor in a loop of one's own
+
 ## 1.1.1
 - New: Pausing the line. **Pause After** on any block's menu (the person playing included) puts a pause block right behind it, with its priority (P0 and first in line for the block on top); **Pause Next** in the window's menu pauses once whatever is going now ends, or at once. A pause block moves like any other and can be removed. Once it's reached, the block on top reads Paused by user, nothing in line starts (runs, test runs, recompiles) until the person chooses **Unpause**, and they can play and stop as they like meanwhile
 - New: While paused, the toolbar pill reads Paused (click to unpause), every session in line gets a message saying so, places are kept and nothing rises by waiting. A pause lasts through script reloads; a new Editor starts unpaused

@@ -186,7 +186,15 @@ if (!saved)
 - It refuses a scene with unsaved changes already: they may be someone else's. Ask the user rather than saving or
   discarding them. Pass `areUnsavedChangesYours: true` only when you know they're yours.
 - It refuses a scene or asset another session has claimed (`Temp/EditClaims`): message them, or wait.
-- It refuses in play mode, while scripts compile, and while someone's tests run.
+- It refuses in play mode, while scripts compile, and while someone's tests run. Pass `purpose:`, `priority:`,
+  `priorityReason:` and `agent:` as well and the refusal gets you a place in the play-mode line: start
+  `wait -Owner "<owner>" -Turn` in the background, and on your turn call it again with the same purpose; the edit runs
+  and is saved in that call. Never wait for a free Editor in a loop of your own: it holds no place.
+
+```csharp
+bool saved = SceneEdits.TryRun(owner, "Assets/Scenes/Lab.unity", scene => { /* edits */ }, out string blocker,
+    purpose: "Move the chair", priority: TurnPriority.P2, priorityReason: "Normal work", agent: "Claude");
+```
 - For one asset: `SceneEdits.TryRunOnAsset(owner, asset, () => { ... }, out blocker)`.
 - Never `EditorSceneManager.SaveOpenScenes`, `AssetDatabase.SaveAssets` or `EditorSceneManager.MarkAllScenesDirty`.
 
