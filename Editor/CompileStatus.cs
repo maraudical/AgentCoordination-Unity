@@ -92,6 +92,8 @@ namespace AgentCoordination
         [OnCodeLoaded]
         public static void ListenToCompiles()
         {
+            if (CloneEditor.IsClone)
+                return;
             CompilationPipeline.assemblyCompilationFinished -= OnAssemblyFinished;
             CompilationPipeline.assemblyCompilationFinished += OnAssemblyFinished;
             CompilationPipeline.compilationFinished -= OnCompilationFinished;

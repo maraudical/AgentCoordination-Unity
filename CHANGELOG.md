@@ -1,5 +1,16 @@
 # Change Log:
 
+## 1.2.0
+- New: Multiplayer Play Mode support, an optional dependency (`com.unity.multiplayer.playmode` 2.x or 3.x). `AgentCoordination.Multiplayer.MultiplayerPlayers` lists the players, launches and closes clones, and plays or stops one clone on its own while the main Editor stays as it is. Multiplayer tests stay normal runs: clones that are on play along with the main Editor under its lock
+- New: `MultiplayerPlayers.TryClose` switches a clone off before it closes, so Unity's "unexpectedly stopped, restart?" dialog never stops the main Editor, and ends a hanging clone's process only once it's off
+- New: `TryLaunch` is refused while anyone else holds the play-mode lock, or a test run, compile or import is going, so a clone never starts up beside someone's run
+- New: A launched clone gets the main Editor's Unity AI connection approvals, so agents already approved aren't asked about again
+- New: **Pin agents' Unity bridge** in Preferences > AI > Coordination, on by default: each agent tool whose user settings start the Unity AI relay gets a project-only entry with `--project-path`, so its calls reach the main Editor and never a clone or another project's Editor (Claude Code, Gemini CLI, Cursor; Codex and Antigravity listed to pin by hand)
+- New: `CloneEditor.IsClone`. In a clone the package stays out of the way: no lock, line, rules, hooks, launch record or refresh listening there
+- Change: `WrongProjectException` says when the call reached a clone, and to tell the user the bridge isn't pinned
+- Change: The rules cover clones: pin the bridge, tell everyone before launching one, close it only with `TryClose`
+- Change: The refresh and compile-error rules say to queue a run that's ready before waiting on a compile: the line holds it, and a wait loop holds no place
+
 ## 1.1.3
 - New: **Save open scenes for a run** in Preferences > AI > Coordination, on by default. A run, test run or turn in line held back only by unsaved scenes gets them saved by the play-mode lock, whoever made the changes, as its turn comes, instead of waiting for whoever made them. Untitled scenes are never saved. Each save is logged (`scene.saved-for-run` in the event log)
 - Change: The rules say the lock saves those scenes, so agents still don't save someone else's scene themselves

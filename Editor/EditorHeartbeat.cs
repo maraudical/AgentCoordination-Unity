@@ -30,7 +30,7 @@ namespace AgentCoordination
         [OnCodeLoaded]
         public static void Start()
         {
-            if (AssetDatabase.IsAssetImportWorkerProcess() || Application.isBatchMode)
+            if (AssetDatabase.IsAssetImportWorkerProcess() || Application.isBatchMode || CloneEditor.IsClone)
                 return;
             EditorApplication.update -= Beat;
             EditorApplication.update += Beat;

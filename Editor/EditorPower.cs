@@ -314,7 +314,7 @@ namespace AgentCoordination
         [OnCodeLoaded]
         public static void ApplySavedThrottling()
         {
-            if (AssetDatabase.IsAssetImportWorkerProcess() || UnityEngine.Application.isBatchMode)
+            if (AssetDatabase.IsAssetImportWorkerProcess() || UnityEngine.Application.isBatchMode || CloneEditor.IsClone)
                 return;
             if (CoordinationSettings.EditorThrottling is { } saved && ReadThrottling() != saved)
                 TryApplyThrottling(saved);

@@ -406,6 +406,9 @@ namespace AgentCoordination
         [OnCodeLoaded]
         public static void WatchFromLoad()
         {
+            // A clone's play follows the main Editor's (or its own scenario); the lock is the main Editor's.
+            if (CloneEditor.IsClone)
+                return;
             TellDroppedRuns();
             // A compile no shared refresh started is over once its scripts load; a refresh's is once it has settled.
             if (!SharedRefresh.IsRefreshing)
@@ -421,6 +424,8 @@ namespace AgentCoordination
         [OnExitingEditMode]
         public static void NoteLeavingEditMode()
         {
+            if (CloneEditor.IsClone)
+                return;
             SessionState.SetBool(k_IsInPlayModeKey, EditorApplication.isPlayingOrWillChangePlaymode);
             if (EditorApplication.isPlayingOrWillChangePlaymode)
                 NotePlayOwner();
@@ -433,6 +438,8 @@ namespace AgentCoordination
         [OnEnteringEditMode]
         public static void EndTurnAfterPlayMode()
         {
+            if (CloneEditor.IsClone)
+                return;
             if (!SessionState.GetBool(k_IsInPlayModeKey, false))
                 return;
             SessionState.SetBool(k_IsInPlayModeKey, false);

@@ -79,7 +79,7 @@ namespace AgentCoordination
         [OnCodeLoaded]
         public static void SyncOnLoad()
         {
-            if (AssetDatabase.IsAssetImportWorkerProcess() || Application.isBatchMode)
+            if (AssetDatabase.IsAssetImportWorkerProcess() || Application.isBatchMode || CloneEditor.IsClone)
                 return;
             Events.registeringPackages -= RemoveWithPackage;
             Events.registeringPackages += RemoveWithPackage;

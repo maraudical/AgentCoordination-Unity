@@ -11,11 +11,20 @@ namespace AgentCoordination
         public string ActualProject { get; }
 
         public WrongProjectException(string expected, string actual)
-            : base($"This Unity Editor has the project '{actual}' open, not '{expected}': the call reached the wrong Editor, so nothing was done. " +
-                   "Connect your Unity bridge to the Editor of your own project and call again.")
+            : base(MessageFor(expected, actual))
         {
             ExpectedProject = expected;
             ActualProject = actual;
+        }
+
+        static string MessageFor(string expected, string actual)
+        {
+            string main = CloneEditor.MainProjectOf(actual);
+            if (main != null)
+                return $"This is a Multiplayer Play Mode clone of '{main}' ('{actual}'), not the main Editor of '{expected}': the call reached the wrong Editor, so nothing was done. " +
+                       "Your Unity bridge isn't pinned to the main Editor: tell the user (Preferences > AI > Coordination > Pin agents' Unity bridge), then call again.";
+            return $"This Unity Editor has the project '{actual}' open, not '{expected}': the call reached the wrong Editor, so nothing was done. " +
+                   "Connect your Unity bridge to the Editor of your own project and call again.";
         }
     }
 }

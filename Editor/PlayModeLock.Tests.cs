@@ -457,7 +457,11 @@ namespace AgentCoordination
 
         /// <summary>Listens to every test run, from each load of the scripts on. Unity calls this; don't call it.</summary>
         [OnCodeLoaded]
-        public static void ListenToTests() => EnsureTestCallbacks();
+        public static void ListenToTests()
+        {
+            if (!CloneEditor.IsClone)
+                EnsureTestCallbacks();
+        }
 
         static void EnsureTestCallbacks()
         {

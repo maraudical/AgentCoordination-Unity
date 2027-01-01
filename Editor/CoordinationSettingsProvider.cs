@@ -75,6 +75,7 @@ namespace AgentCoordination
             BuildEditorForAgents(root);
             BuildAgentInstructions(root);
             BuildEditGuard(root);
+            BuildBridgePin(root);
             BuildTimings(root);
         }
 
@@ -91,6 +92,22 @@ namespace AgentCoordination
             {
                 EditGuard.IsEnabled = evt.newValue;
                 status.text = EditGuard.Describe();
+            });
+        }
+
+        static void BuildBridgePin(VisualElement root)
+        {
+            var toggle = root.Q<Toggle>("bridgePinToggle");
+            var status = root.Q<Label>("bridgePinStatusLabel");
+            // Missing while the page's .uxml is older than this script.
+            if (toggle == null || status == null)
+                return;
+            status.text = BridgePin.Describe();
+            toggle.SetValueWithoutNotify(BridgePin.IsEnabled);
+            toggle.RegisterValueChangedCallback(evt =>
+            {
+                BridgePin.IsEnabled = evt.newValue;
+                status.text = BridgePin.Describe();
             });
         }
 

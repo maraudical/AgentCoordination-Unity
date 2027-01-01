@@ -48,7 +48,8 @@ namespace AgentCoordination
         public static void RecordLaunch()
         {
             // Asset import workers and batch runs load these scripts too, but they aren't the Editor people work in.
-            if (AssetDatabase.IsAssetImportWorkerProcess() || Application.isBatchMode)
+            // A Multiplayer Play Mode clone isn't either: the recovery script follows the main Editor.
+            if (AssetDatabase.IsAssetImportWorkerProcess() || Application.isBatchMode || CloneEditor.IsClone)
                 return;
             EditorApplication.quitting -= MarkQuitCleanly;
             EditorApplication.quitting += MarkQuitCleanly;

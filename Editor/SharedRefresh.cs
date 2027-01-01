@@ -118,6 +118,8 @@ namespace AgentCoordination
         [OnCodeLoaded]
         public static void Listen()
         {
+            if (CloneEditor.IsClone)
+                return;
             EditorApplication.update -= Pump;
             EditorApplication.update += Pump;
         }

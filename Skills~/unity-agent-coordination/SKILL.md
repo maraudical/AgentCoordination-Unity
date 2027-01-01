@@ -209,9 +209,12 @@ bool saved = SceneEdits.TryRun(owner, "Assets/Scenes/Lab.unity", scene => { /* e
    It runs now or waits its turn in the line. Deleting your claim with changed scripts not loaded yet asks for it too.
    Nothing else loads scripts: a RunCommand runs against the ones that are loaded, and its answer names those that aren't.
    Don't use Unity's `GetConsoleLogs` tool, which refreshes out of turn: read `Logs/Editor.log`.
-4. **Wait**: `until grep -q '^done' Temp/SharedRefresh.state; do sleep 3; done; cat Temp/CompileStatus.state`.
+4. **Queue what's ready, then wait.** A test or play run that's ready to go after the refresh goes in line now (`TryRun`,
+   `TryRunTests`): the line holds it until the scripts are loaded and compile, and a wait loop of your own holds no place.
+   Then: `until grep -q '^done' Temp/SharedRefresh.state; do sleep 3; done; cat Temp/CompileStatus.state`.
 5. `ok`: delete your claim. `failed: <owners>`: `Temp/CompileStatus.json` lists each error with its file and owner. Fix
-   yours first. For another session's, wait for `ok` or message that session, and don't edit their files.
+   yours first. For another session's, queue any run of yours that's ready (the line holds it), then wait for `ok` or message that
+   session, and don't edit their files.
 
 ### Files someone else has claimed
 
@@ -252,6 +255,39 @@ going.
 
 Keep scratch files out of `Assets/` (anyone's refresh imports them). Move or delete scripts with
 `AssetDatabase.MoveAsset` / `DeleteAsset`, not from a shell.
+
+## Multiplayer Play Mode clones
+
+With Multiplayer Play Mode (`com.unity.multiplayer.playmode` 2.x or 3.x) installed, clones are driven through
+`AgentCoordination.Multiplayer.MultiplayerPlayers`. A clone is a second Editor on the same project, in its own folder
+under `Library/VP`. The package stays out of its way: no lock, line, rules or hooks run in a clone.
+
+```csharp
+using AgentCoordination.Multiplayer;
+
+// Tell everyone first: a clone takes memory and processor time from all runs.
+if (!MultiplayerPlayers.TryLaunch(owner, 2, out string blocker))
+    Debug.LogWarning($"Not launched: {blocker}");
+// Later, once MultiplayerPlayers.List() shows player 2 "Launched": a multiplayer test is a normal run.
+PlayModeLock.TryRun(owner, "Two players join the lobby", tick: f => f >= 600, maxFrames: 1200,
+    finished: ok => Debug.Log($"[Lobby-2] ok={ok}"), agent: "Claude", priority: TurnPriority.P2,
+    priorityReason: "Checks the lobby fix");
+// Done with it:
+MultiplayerPlayers.TryClose(owner, 2, out blocker);
+```
+
+- `TryLaunch` is refused while anyone else holds the play-mode lock, or a test run, compile or import is going: a
+  clone's start beside someone's run has come with a crash. Launch when the lock is free, or inside your own turn
+  (`TryAcquire`, `TryLaunch`, `Release`).
+- Clones that are on enter and leave play mode with the main Editor, so `TryRun` and `TryRunTests` cover them. They
+  play along with other sessions' runs too, so close yours as soon as you're done.
+- `TryPlayAlone(owner, number, out blocker)` / `TryStopAlone` play one clone on its own while the main Editor stays
+  in edit mode. It doesn't take the main Editor's lock; a Play in the main Editor still plays it too.
+- Close only with `TryClose`: it switches the clone off first, then ends its process if it hangs. Quitting a clone
+  from inside, or ending its process, leaves "Player unexpectedly stopped, restart?" in the main Editor, a dialog that
+  stops every session until a person answers.
+- Your bridge must be pinned to the main Editor (Preferences > AI > Coordination > **Pin agents' Unity bridge**). A
+  `WrongProjectException` naming a clone means it isn't: tell the user.
 
 ## When the Editor stops answering
 

@@ -53,7 +53,8 @@ namespace AgentCoordination
         [OnCodeLoaded]
         public static void SyncOnLoad()
         {
-            if (AssetDatabase.IsAssetImportWorkerProcess() || Application.isBatchMode)
+            // A clone's folder sits inside the main project, so it would find the main repository's git hooks.
+            if (AssetDatabase.IsAssetImportWorkerProcess() || Application.isBatchMode || CloneEditor.IsClone)
                 return;
             EditorApplication.CallbackFunction once = null;
             once = () =>

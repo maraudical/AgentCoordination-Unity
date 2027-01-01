@@ -18,6 +18,7 @@ namespace AgentCoordination
         [SerializeField] bool m_HasSetUpSkills;
         [SerializeField] bool m_HasReportedOwnRules;
         [SerializeField] bool m_EnableEditGuard = true;
+        [SerializeField] bool m_EnableBridgePin = true;
 
         /// <summary>
         /// True once <see cref="AgentRules"/> has dealt with the project's AGENTS.md (added the rules, or found its own),
@@ -58,6 +59,16 @@ namespace AgentCoordination
         {
             get => instance.m_EnableEditGuard;
             set => Set(ref instance.m_EnableEditGuard, value);
+        }
+
+        /// <summary>
+        /// True while <see cref="BridgePin"/> pins each agent tool's Unity bridge to this project's main Editor (on by
+        /// default), so a Multiplayer Play Mode clone, or another project's Editor, never answers its calls.
+        /// </summary>
+        public static bool EnableBridgePin
+        {
+            get => instance.m_EnableBridgePin;
+            set => Set(ref instance.m_EnableBridgePin, value);
         }
 
         static void Set(ref bool field, bool value)
